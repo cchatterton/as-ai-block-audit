@@ -34,7 +34,7 @@ const wp = {
 		parse: () => [{ name: 'core/group', isValid: true }],
 		validateBlock: () => [true, []],
 	},
-	hooks: { addFilter: (name, namespace, callback) => { wrapper = callback; } },
+	hooks: { addFilter: (name, namespace, callback) => { if (namespace === 'asaba/inline-style-panel') wrapper = callback; } },
 };
 const context = {
 	window: { wp, location: { search: '' }, asabaEditor: { inlineMap: { 0: { detail: 'color:red', canAct: true } }, postId: 1, nonce: 'test', contentHash: 'test' } },

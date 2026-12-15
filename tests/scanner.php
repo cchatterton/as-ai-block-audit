@@ -46,6 +46,11 @@ $blocks = array(
 	block( 'core/cover', array( 'focalPoint' => array( 'x' => 0.66, 'y' => 0.5 ) ), '<div><img class="wp-block-cover__image-background" style="object-position:66% 50%;opacity:.5"/></div>' ),
 	block( 'core/cover', array( 'focalPoint' => array( 'x' => 0.66, 'y' => 0.5 ) ), '<div><img class="wp-block-cover__image-background" style="object-position:70% 50%"/></div>' ),
 	block( 'core/cover', array( 'focalPoint' => array( 'x' => 0.66, 'y' => 0.5 ) ), '<div class="wp-block-cover__image-background" style="background-position:66% 50%"></div>' ),
+	block( 'core/group', array(), '<div class="wp-block-group handmade-card has-background">Card</div>' ),
+	block( 'core/heading', array(), '<h1 class="wp-block-heading has-text-color">How we <mark class="has-inline-color custom-inner">Work</mark></h1>' ),
+	block( 'core/group', array( 'className' => 'tracked' ), '<div class="wp-block-group tracked">Group</div>' ),
+	block( 'core/group', array( 'className' => 'one' ), '<div class="wp-block-group one two">Group</div>' ),
+	block( 'core/cover', array( 'align' => 'full', 'isDark' => false ), '<div class="wp-block-cover alignfull is-light">Cover</div>' ),
 );
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
@@ -68,7 +73,7 @@ if ( count( $normalized ) !== 1 || count( $normalized[0]['innerBlocks'] ) !== 1 
 }
 $spaced_paths = array();
 $spaced_count = 0;
-$method->invokeArgs( null, array( $spaced, '', 'inline', static function ( $path ) use ( &$spaced_paths ) { $spaced_paths[] = $path; }, &$spaced_count ) );
+$method->invokeArgs( null, array( $spaced, '', 'manual', static function ( $path ) use ( &$spaced_paths ) { $spaced_paths[] = $path; }, &$spaced_count ) );
 if ( $spaced_paths !== array( '0/0' ) || $spaced_count !== 2 ) {
 	throw new Exception( 'The scanner must use editor-visible positions at every depth.' );
 }
@@ -76,7 +81,9 @@ if ( $display->invoke( null, '0/0/4/0' ) !== '1/1/5/1' || $display->invoke( null
 	throw new Exception( 'Displayed paths must start at one.' );
 }
 $expected = array(
-	'inline' => array( '0', '3', '5', '8', '10', '12', '14', '16', '18', '19', '21', '23', '24', '26', '27' ),
+	'inline' => array( '0' ),
+	'manual' => array( '3', '5', '8', '10', '12', '14', '16', '18', '19', '21', '23', '24', '26', '27' ),
+	'classes' => array( '29', '32' ),
 	'colours' => array( '0/0', '2' ),
 	'pixels' => array( '0/0' ),
 );
@@ -85,20 +92,22 @@ foreach ( $expected as $type => $paths ) {
 	$details = array();
 	$count = 0;
 	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path, $name, $detail ) use ( &$actual, &$details ) { $actual[] = $path; $details[ $path ] = $detail; }, &$count ) );
-	if ( $actual !== $paths || $count !== 30 ) {
+	if ( $actual !== $paths || $count !== 35 ) {
 		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ', details ' . json_encode( $details ) . ", count $count\n" );
 		exit( 1 );
 	}
-	if ( 'inline' === $type && ( $details['10'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Only unmatched Image CSS should be reported.' ); }
-	if ( 'inline' === $type && ( $details['12'] ?? '' ) !== 'color:red' ) { throw new Exception( 'Spacer default height should be excluded.' ); }
-	if ( 'inline' === $type && ( $details['14'] ?? '' ) !== 'opacity:.4' ) { throw new Exception( 'Cover image and default position should be excluded.' ); }
-	if ( 'inline' === $type && ( $details['16'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'The Spacer preset height should be treated as a native value, including in mixed styles.' ); }
-	if ( 'inline' === $type && ( $details['18'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'WordPress Image height:auto should be excluded without hiding custom image CSS.' ); }
-	if ( 'inline' === $type && ( $details['19'] ?? '' ) !== 'height:auto' ) { throw new Exception( 'Only the Image element gets the native height:auto exception.' ); }
-	if ( 'inline' === $type && ( $details['21'] ?? '' ) !== 'border:1px solid red' ) { throw new Exception( 'Native Group preset padding must be excluded without hiding custom CSS.' ); }
-	if ( 'inline' === $type && ( $details['23'] ?? '' ) !== 'stroke:red' ) { throw new Exception( 'Font Awesome SVG sizing must be excluded without hiding custom icon CSS.' ); }
-	if ( 'inline' === $type && ( $details['24'] ?? '' ) !== 'font-size:1em' ) { throw new Exception( 'Other SVG inline styles must remain visible.' ); }
-	if ( 'inline' === $type && ( $details['26'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Cover focal position should be native without hiding separate CSS.' ); }
-	if ( 'inline' === $type && ( $details['27'] ?? '' ) !== 'object-position:70% 50%' ) { throw new Exception( 'A position differing from the Cover focal point must be reported.' ); }
+	if ( 'manual' === $type && ( $details['10'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Only unmatched Image CSS should be reported for manual review.' ); }
+	if ( 'manual' === $type && ( $details['12'] ?? '' ) !== 'color:red' ) { throw new Exception( 'Spacer default height should be excluded.' ); }
+	if ( 'manual' === $type && ( $details['14'] ?? '' ) !== 'opacity:.4' ) { throw new Exception( 'Cover image and default position should be excluded.' ); }
+	if ( 'manual' === $type && ( $details['16'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'The Spacer preset height should be treated as a native value, including in mixed styles.' ); }
+	if ( 'manual' === $type && ( $details['18'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'WordPress Image height:auto should be excluded without hiding custom image CSS.' ); }
+	if ( 'manual' === $type && ( $details['19'] ?? '' ) !== 'height:auto' ) { throw new Exception( 'Only the Image element gets the native height:auto exception.' ); }
+	if ( 'manual' === $type && ( $details['21'] ?? '' ) !== 'border:1px solid red' ) { throw new Exception( 'Native Group preset padding must be excluded without hiding custom CSS.' ); }
+	if ( 'manual' === $type && ( $details['23'] ?? '' ) !== 'stroke:red' ) { throw new Exception( 'Font Awesome SVG sizing must be excluded without hiding custom icon CSS.' ); }
+	if ( 'manual' === $type && ( $details['24'] ?? '' ) !== 'font-size:1em' ) { throw new Exception( 'Other SVG inline styles must remain visible.' ); }
+	if ( 'manual' === $type && ( $details['26'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Cover focal position should be native without hiding separate CSS.' ); }
+	if ( 'manual' === $type && ( $details['27'] ?? '' ) !== 'object-position:70% 50%' ) { throw new Exception( 'A position differing from the Cover focal point must be reported.' ); }
+	if ( 'classes' === $type && ( $details['29'] ?? '' ) !== 'handmade-card' ) { throw new Exception( 'Only untracked outer custom classes should be reported.' ); }
+	if ( 'classes' === $type && ( $details['32'] ?? '' ) !== 'two' ) { throw new Exception( 'Existing Advanced classes should be excluded.' ); }
 }
 echo "Scanner paths, native-style exclusion, and Additional CSS triggers passed.\n";

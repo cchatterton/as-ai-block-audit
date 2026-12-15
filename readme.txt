@@ -3,7 +3,7 @@ Contributors: alphasys
 Tags: blocks, audit, css, editor
 Requires at least: 6.8
 Requires PHP: 7.4
-Stable tag: 0.1.11
+Stable tag: 0.1.12
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,9 +11,11 @@ Find inline styles, hard-coded colours and pixel values in WordPress page blocks
 
 == Description ==
 
-AI Block Audit has three reports: Inline CSS, Colours, and Pixels. Each report scans pages in the background and records the page, nested block path, and detected value. Results link to the block in the editor.
+AI Block Audit has five reports: Inline CSS, Manual CSS, Classes, Colours, and Pixels. Each report scans pages in the background and records the page, nested block path, and detected value. Results link to the block in the editor.
 
-The Inline CSS report examines HTML style attributes in saved block markup and removes declarations whose values match the same block's saved attributes. The Inline Style inspector panel can copy a fully unmatched outer HTML style attribute to its Advanced > Additional CSS field while keeping the original inline style. Delete is a separate action. Both actions run through the block editor and require the user to review and save the page; PHP does not write post content directly. A style that mixes matching and unmatched declarations, or is on a child HTML element, must be edited manually to preserve its native settings and scope.
+The Inline CSS report contains only unmatched outer HTML style attributes that the editor can offer to copy or delete. The Inline Style inspector panel copies them to Advanced > Additional CSS while keeping the original inline style. Delete is a separate action. A style that mixes matching and unmatched declarations, or is on a child HTML element, appears in Manual CSS without automated actions.
+
+Classes finds custom classes on a block's outer HTML element that are absent from its saved Advanced class setting. Copy adds the reported classes to Advanced while retaining the HTML classes. Delete previews removal of just the reported outer classes. WordPress-generated classes and classes on inner elements, such as a Highlight mark, are excluded. Both actions require a valid WordPress block preview and a user review and save; PHP does not write post content directly.
 
 Colours and Pixels identify literal values in per-block Additional CSS. Fixes are manual. The two reports exclude a block while it still has an inline style, so it enters them after its inline style is moved.
 
@@ -24,6 +26,11 @@ Each scan persists in WordPress options and Cron, so it can continue after leavi
 Install and activate the plugin ZIP in WordPress. The AlphaSys Update Controller is optional for operation and provides updates from the AlphaSys collection.
 
 == Changelog ==
+
+= 0.1.12 =
+* Split actionable Inline CSS from Manual CSS findings on inner elements or mixed with native settings.
+* Add a Classes report for custom outer classes absent from the block's Advanced class setting.
+* Add separate Copy Classes and Delete Classes editor actions with block validation before changes.
 
 = 0.1.11 =
 * Compare Cover background object-position and background-position with its saved Focal Point before reporting inline CSS.

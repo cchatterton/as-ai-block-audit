@@ -17,6 +17,7 @@ function absint( $value ) { return abs( (int) $value ); }
 function sanitize_text_field( $value ) { return $value; }
 function sanitize_key( $value ) { return $value; }
 function wp_unslash( $value ) { return $value; }
+function esc_attr( $value ) { return htmlspecialchars( $value, ENT_QUOTES, 'UTF-8' ); }
 function wp_send_json_error( $data, $status = 400 ) { throw new Result( $data, $status ); }
 function wp_send_json_success( $data ) { throw new Result( $data, 200 ); }
 function get_post( $id ) { return (object) array( 'ID' => $id, 'post_type' => 'page', 'post_content' => 'source' ); }
@@ -77,3 +78,29 @@ $result = run_action( 'copy', $spacer );
 if ( $result->status !== 409 ) { throw new Exception( 'Default Spacer height must not be copied.' ); }
 
 echo "Legacy copy blocked; delete preview, nested-scope, and native-control checks passed.\n";
+
+function run_class_action( $block ) {
+	$GLOBALS['fixture'] = array( $block );
+	$_POST = array( 'post_id' => '7', 'path' => '0', 'content_hash' => hash( 'sha256', 'source' ) );
+	try { ASABA_Audit::class_action(); }
+	catch ( Result $result ) { return $result; }
+	throw new Exception( 'No class AJAX result' );
+}
+
+$outer = array( 'blockName' => 'core/group', 'attrs' => array(), 'innerContent' => array( '<div class="wp-block-group handmade-card has-background"><p>Card</p></div>' ), 'innerBlocks' => array() );
+$result = run_class_action( $outer );
+$saved = $GLOBALS['result_blocks'][0];
+if ( 200 !== $result->status || false !== strpos( $saved['innerContent'][0], 'handmade-card' ) || false === strpos( $saved['innerContent'][0], 'wp-block-group has-background' ) ) { throw new Exception( 'Class delete preview must remove only the unmatched outer class.' ); }
+
+$partial = $outer;
+$partial['attrs']['className'] = 'one';
+$partial['innerContent'][0] = '<div class="wp-block-group one two"><p>Card</p></div>';
+$result = run_class_action( $partial );
+if ( 200 !== $result->status || false === strpos( $GLOBALS['result_blocks'][0]['innerContent'][0], 'wp-block-group one' ) || false !== strpos( $GLOBALS['result_blocks'][0]['innerContent'][0], ' two' ) ) { throw new Exception( 'Class delete must retain classes already in Advanced.' ); }
+
+$inner = $outer;
+$inner['innerContent'][0] = '<h1 class="wp-block-heading">How we <mark class="custom-inner">Work</mark></h1>';
+$result = run_class_action( $inner );
+if ( 409 !== $result->status ) { throw new Exception( 'Class delete must not target an inner mark.' ); }
+
+echo "Class delete previews preserve native and saved classes; inner classes are excluded.\n";

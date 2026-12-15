@@ -129,7 +129,7 @@
 								el(Button, { variant: 'secondary', disabled: busy, onClick: () => perform('copy') }, 'Copy Inline Style'),
 								el(Button, { variant: 'tertiary', isDestructive: true, disabled: busy, onClick: () => perform('delete') }, 'Delete Inline Style')
 							)
-						) : el('p', null, 'This style shares an HTML attribute with a native setting or is on an inner element. Edit the unmatched CSS manually to preserve the block configuration.'),
+						) : el('p', null, 'This style is on an inner element or shares an HTML attribute with a native setting. It appears in the Manual CSS report and has no automated edit.'),
 						error && el(Notice, { status: 'error', isDismissible: false }, error),
 						notice && el(Notice, { status: 'success', isDismissible: false }, notice)
 					)
@@ -138,4 +138,88 @@
 		};
 	}, 'withASABAInlineStylePanel');
 	wp.hooks.addFilter('editor.BlockEdit', 'asaba/inline-style-panel', withInlineStylePanel);
+
+	const withClassPanel = createHigherOrderComponent(function (BlockEdit) {
+		return function (props) {
+			const [busy, setBusy] = useState(false);
+			const [error, setError] = useState('');
+			const [notice, setNotice] = useState('');
+			const path = useSelect(function (s) {
+				return pathFor(props.clientId, s('core/block-editor').getBlocks(), '');
+			}, [props.clientId]);
+			const classes = path === null ? null : config.classMap?.[path];
+			useEffect(function () { setError(''); setNotice(''); }, [path]);
+
+			function validBlock(markup) {
+				const parsed = wp.blocks.parse(markup);
+				if (parsed.length !== 1 || parsed[0].isValid !== true) return null;
+				if (typeof wp.blocks.validateBlock === 'function' && wp.blocks.validateBlock(parsed[0])[0] !== true) return null;
+				return parsed[0];
+			}
+
+			async function copyClasses() {
+				setBusy(true); setError(''); setNotice('');
+				try {
+					const current = select('core/block-editor').getBlock(props.clientId);
+					if (!current) throw new Error('Block no longer exists. Reload the editor.');
+					const existing = (current.attributes.className || '').split(/\s+/).filter(Boolean);
+					const missing = classes.split(/\s+/).filter(Boolean);
+					const className = [...new Set([...existing, ...missing])].join(' ');
+					const candidate = wp.blocks.serialize(wp.blocks.cloneBlock(current, { className }));
+					const replacement = validBlock(candidate);
+					const html = candidate.replace(/<!--[\s\S]*?-->/g, '').trim();
+					const outer = html.match(/^<[^>]+>/)?.[0] || '';
+					const savedClasses = (outer.match(/\sclass\s*=\s*(["'])(.*?)\1/i)?.[2] || '').split(/\s+/);
+					if (!replacement || !missing.every((value) => savedClasses.includes(value))) {
+						throw new Error('WordPress could not validate the copied classes. No change was made.');
+					}
+					if (select('core/block-editor').isBlockValid(props.clientId) === true) {
+						dispatch('core/block-editor').updateBlockAttributes(props.clientId, { className });
+					} else {
+						dispatch('core/block-editor').replaceBlock(props.clientId, replacement);
+					}
+					setNotice('Copied to Additional CSS Class(es). The outer HTML classes remain. Review and save the page.');
+				} catch (cause) { setError(cause.message); }
+				finally { setBusy(false); }
+			}
+
+			async function deleteClasses() {
+				if (select('core/editor').isEditedPostDirty()) {
+					setError('Save or discard current edits, then reload this page before deleting classes.');
+					return;
+				}
+				if (!window.confirm('Delete these reported classes from the block’s outer HTML element?')) return;
+				setBusy(true); setError(''); setNotice('');
+				try {
+					const body = new URLSearchParams({ action: 'asaba_class_action', nonce: config.nonce, post_id: String(config.postId), path, content_hash: config.contentHash });
+					const response = await fetch(config.ajax, { method: 'POST', credentials: 'same-origin', body });
+					const data = await response.json();
+					if (!response.ok || !data.success) throw new Error(data.data?.message || 'Could not preview this block.');
+					const replacement = validBlock(data.data.blockContent);
+					if (!replacement) throw new Error('Deleting these classes would invalidate the block. No change was made.');
+					dispatch('core/block-editor').replaceBlock(props.clientId, replacement);
+					setNotice('Reported outer classes removed in the editor. Review and save the page.');
+				} catch (cause) { setError(cause.message); }
+				finally { setBusy(false); }
+			}
+
+			return el(wp.element.Fragment, null,
+				el(BlockEdit, props),
+				props.isSelected && classes && el(InspectorControls, null,
+					el(PanelBody, { title: 'Outer Classes', initialOpen: true },
+						el('p', null, 'Classes on the outer HTML element missing from Advanced:'),
+						el('code', { className: 'asaba-inspector-code' }, classes),
+						el('p', null, 'Copy adds them to the block’s Advanced class setting. Delete removes only these classes from the outer HTML, after WordPress validates the result.'),
+						el('div', { className: 'asaba-inspector-actions' },
+							el(Button, { variant: 'secondary', disabled: busy, onClick: copyClasses }, 'Copy Classes'),
+							el(Button, { variant: 'tertiary', isDestructive: true, disabled: busy, onClick: deleteClasses }, 'Delete Classes')
+						),
+						error && el(Notice, { status: 'error', isDismissible: false }, error),
+						notice && el(Notice, { status: 'success', isDismissible: false }, notice)
+					)
+				)
+			);
+		};
+	}, 'withASABAClassPanel');
+	wp.hooks.addFilter('editor.BlockEdit', 'asaba/class-panel', withClassPanel);
 }(window.wp));

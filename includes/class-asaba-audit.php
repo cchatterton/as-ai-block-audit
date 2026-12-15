@@ -2,7 +2,7 @@
 defined( 'ABSPATH' ) || exit;
 
 final class ASABA_Audit {
-	private const TYPES = array( 'inline', 'colours', 'pixels' );
+	private const TYPES = array( 'inline', 'manual', 'classes', 'colours', 'pixels' );
 	private const JOB_PREFIX = 'asaba_job_';
 	private const ACTIVE_PREFIX = 'asaba_active_';
 
@@ -14,6 +14,7 @@ final class ASABA_Audit {
 		add_action( 'wp_ajax_asaba_start', array( __CLASS__, 'start' ) );
 		add_action( 'wp_ajax_asaba_status', array( __CLASS__, 'status' ) );
 		add_action( 'wp_ajax_asaba_inline_action', array( __CLASS__, 'inline_action' ) );
+		add_action( 'wp_ajax_asaba_class_action', array( __CLASS__, 'class_action' ) );
 		add_action( 'asaba_scan_batch', array( __CLASS__, 'scan_batch' ), 10, 2 );
 	}
 
@@ -52,6 +53,8 @@ final class ASABA_Audit {
 	public static function menu(): void {
 		add_menu_page( 'AI Block Audit', 'AI Block Audit', 'edit_pages', 'asaba-inline', array( __CLASS__, 'page' ), 'dashicons-search', 58 );
 		add_submenu_page( 'asaba-inline', 'Inline CSS', 'Inline CSS', 'edit_pages', 'asaba-inline', array( __CLASS__, 'page' ) );
+		add_submenu_page( 'asaba-inline', 'Manual CSS', 'Manual CSS', 'edit_pages', 'asaba-manual', array( __CLASS__, 'page' ) );
+		add_submenu_page( 'asaba-inline', 'Classes', 'Classes', 'edit_pages', 'asaba-classes', array( __CLASS__, 'page' ) );
 		add_submenu_page( 'asaba-inline', 'Colours', 'Colours', 'edit_pages', 'asaba-colours', array( __CLASS__, 'page' ) );
 		add_submenu_page( 'asaba-inline', 'Pixels', 'Pixels', 'edit_pages', 'asaba-pixels', array( __CLASS__, 'page' ) );
 	}
@@ -76,15 +79,12 @@ final class ASABA_Audit {
 		$post = $post_id ? get_post( $post_id ) : null;
 		if ( ! $post || 'page' !== $post->post_type ) { return; }
 		$map = array();
+		$class_map = array();
 		$count = 0;
 		$blocks = self::editor_blocks( parse_blocks( $post->post_content ) );
-		self::walk( $blocks, '', 'inline', static function ( $path, $name, $detail ) use ( &$map ) { $map[ $path ] = array( 'detail' => $detail ); }, $count );
-		foreach ( $map as $path => &$finding ) {
-			$block = self::path_block( $blocks, array_map( 'intval', explode( '/', $path ) ) );
-			$raw = $block ? self::inline_styles( self::own_html( $block ) ) : array();
-			$finding['canAct'] = $block && count( $raw ) === 1 && $raw === self::block_inline_styles( $block ) && preg_match( '/^\s*<[^>]+\sstyle\s*=\s*(["\']).*?\1/is', self::own_html( $block ) );
-		}
-		unset( $finding );
+		self::walk( $blocks, '', 'inline', static function ( $path, $name, $detail ) use ( &$map ) { $map[ $path ] = array( 'detail' => $detail, 'canAct' => true ); }, $count );
+		self::walk( $blocks, '', 'manual', static function ( $path, $name, $detail ) use ( &$map ) { $map[ $path ] = array( 'detail' => $detail, 'canAct' => false ); }, $count );
+		self::walk( $blocks, '', 'classes', static function ( $path, $name, $detail ) use ( &$class_map ) { $class_map[ $path ] = $detail; }, $count );
 		wp_enqueue_script( 'asaba-editor', plugins_url( 'assets/editor.js', ASABA_FILE ), array( 'wp-element', 'wp-hooks', 'wp-compose', 'wp-block-editor', 'wp-blocks', 'wp-components', 'wp-data', 'wp-notices' ), ASABA_VERSION, true );
 		wp_enqueue_style( 'asaba-editor', plugins_url( 'assets/editor.css', ASABA_FILE ), array(), ASABA_VERSION );
 		wp_add_inline_script( 'asaba-editor', 'window.asabaEditor=' . wp_json_encode( array(
@@ -93,6 +93,7 @@ final class ASABA_Audit {
 			'postId' => $post_id,
 			'contentHash' => hash( 'sha256', $post->post_content ),
 			'inlineMap' => $map,
+			'classMap' => $class_map,
 		) ) . ';', 'before' );
 	}
 
@@ -111,9 +112,11 @@ final class ASABA_Audit {
 			wp_die( esc_html__( 'You cannot view this report.', 'as-ai-block-audit' ) );
 		}
 		$type = self::type_from_page();
-		$labels = array( 'inline' => 'Inline CSS', 'colours' => 'Colours', 'pixels' => 'Pixels' );
+		$labels = array( 'inline' => 'Inline CSS', 'manual' => 'Manual CSS', 'classes' => 'Classes', 'colours' => 'Colours', 'pixels' => 'Pixels' );
 		$descriptions = array(
-			'inline' => 'HTML style attributes in page blocks. Open a result to move its declarations to Additional CSS or remove them.',
+			'inline' => 'Unmatched inline CSS on a block’s outer element that can be copied or deleted in the editor.',
+			'manual' => 'Unmatched inline CSS mixed with native settings or on inner elements. Review these blocks manually; automated changes are unavailable.',
+			'classes' => 'Custom classes on a block’s outer HTML element that are absent from its Advanced class setting.',
 			'colours' => 'Literal colour values in block Additional CSS. Review these against your palette manually.',
 			'pixels' => 'Pixel values in block Additional CSS. Review these against your spacing and type scale manually.',
 		);
@@ -389,9 +392,33 @@ final class ASABA_Audit {
 		return array_values( array_unique( $matches[0] ) );
 	}
 
+	private static function inline_actionable( array $block, array $unmatched ): bool {
+		$raw = self::inline_styles( self::own_html( $block ) );
+		return 1 === count( $raw )
+			&& $raw === $unmatched
+			&& (bool) preg_match( '/^\s*<[^>]+\sstyle\s*=\s*(["\']).*?\1/is', self::own_html( $block ) );
+	}
+
+	private static function outer_custom_classes( array $block ): array {
+		$html = self::own_html( $block );
+		if ( ! preg_match( '/^\s*<[^>]+>/s', $html, $outer ) || ! preg_match( '/\sclass\s*=\s*(["\'])(.*?)\1/is', $outer[0], $attribute ) ) { return array(); }
+		$saved = preg_split( '/\s+/', trim( (string) ( $block['attrs']['className'] ?? '' ) ), -1, PREG_SPLIT_NO_EMPTY );
+		$classes = preg_split( '/\s+/', trim( html_entity_decode( $attribute[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ), -1, PREG_SPLIT_NO_EMPTY );
+		$custom = array();
+		foreach ( $classes as $class ) {
+			if ( in_array( $class, $saved, true ) || preg_match( '/^(?:wp-|has-|is-|size-|align(?:left|right|center|wide|full|none)$|items-justified-|are-vertically-aligned-)/', $class ) ) { continue; }
+			$custom[] = $class;
+		}
+		return array_values( array_unique( $custom ) );
+	}
+
 	private static function finding_detail( array $block, string $type ): string {
+		if ( 'classes' === $type ) { return implode( ' ', self::outer_custom_classes( $block ) ); }
 		$inline = self::block_inline_styles( $block );
-		if ( 'inline' === $type ) { return implode( ' | ', $inline ); }
+		if ( 'inline' === $type || 'manual' === $type ) {
+			if ( ! $inline || ( 'inline' === $type ) !== self::inline_actionable( $block, $inline ) ) { return ''; }
+			return implode( ' | ', $inline );
+		}
 		if ( $inline ) { return ''; }
 		$css = $block['attrs']['style']['css'] ?? '';
 		if ( ! is_string( $css ) ) { return ''; }
@@ -446,6 +473,38 @@ final class ASABA_Audit {
 		}
 		unset( $part );
 		if ( ! $changed ) { wp_send_json_error( array( 'message' => 'The inline style is inside this block, not on its outer element. Edit it manually to preserve its scope.' ), 409 ); }
+		$block['innerHTML'] = implode( '', array_filter( $block['innerContent'], 'is_string' ) );
+		wp_send_json_success( array( 'blockContent' => serialize_blocks( array( $block ) ) ) );
+	}
+
+	public static function class_action(): void {
+		if ( ! self::can_manage() || ! check_ajax_referer( 'asaba_editor', 'nonce', false ) ) { wp_send_json_error( array( 'message' => 'Not authorised.' ), 403 ); }
+		$post_id = isset( $_POST['post_id'] ) ? absint( $_POST['post_id'] ) : 0;
+		$path = isset( $_POST['path'] ) ? sanitize_text_field( wp_unslash( $_POST['path'] ) ) : '';
+		$expected = isset( $_POST['content_hash'] ) ? sanitize_text_field( wp_unslash( $_POST['content_hash'] ) ) : '';
+		if ( ! $post_id || ! current_user_can( 'edit_post', $post_id ) || ! preg_match( '/^\d+(?:\/\d+)*$/', $path ) ) { wp_send_json_error( array( 'message' => 'Invalid block action.' ), 400 ); }
+		$post = get_post( $post_id );
+		if ( ! $post || 'page' !== $post->post_type || hash( 'sha256', $post->post_content ) !== $expected ) { wp_send_json_error( array( 'message' => 'The page changed. Reload it before changing classes.' ), 409 ); }
+		$blocks = self::editor_blocks( parse_blocks( $post->post_content ) );
+		$block = self::path_block( $blocks, array_map( 'intval', explode( '/', $path ) ) );
+		if ( ! $block ) { wp_send_json_error( array( 'message' => 'Block no longer exists.' ), 404 ); }
+		$remove = self::outer_custom_classes( $block );
+		if ( ! $remove ) { wp_send_json_error( array( 'message' => 'No unmatched outer classes remain.' ), 409 ); }
+		$changed = false;
+		foreach ( $block['innerContent'] as &$part ) {
+			if ( ! is_string( $part ) || ! preg_match( '/^\s*<[^>]+>/s', $part ) ) { continue; }
+			$part = preg_replace_callback( '/^(\s*<[^>]+>)/s', static function ( $outer ) use ( $remove, &$changed ) {
+				return preg_replace_callback( '/\sclass\s*=\s*(["\'])(.*?)\1/is', static function ( $attribute ) use ( $remove, &$changed ) {
+					$classes = preg_split( '/\s+/', trim( html_entity_decode( $attribute[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ), -1, PREG_SPLIT_NO_EMPTY );
+					$remaining = array_values( array_diff( $classes, $remove ) );
+					$changed = count( $remaining ) !== count( $classes );
+					return $remaining ? ' class=' . $attribute[1] . esc_attr( implode( ' ', $remaining ) ) . $attribute[1] : '';
+				}, $outer[1], 1 );
+			}, $part, 1 );
+			break;
+		}
+		unset( $part );
+		if ( ! $changed ) { wp_send_json_error( array( 'message' => 'Could not isolate the outer classes.' ), 409 ); }
 		$block['innerHTML'] = implode( '', array_filter( $block['innerContent'], 'is_string' ) );
 		wp_send_json_success( array( 'blockContent' => serialize_blocks( array( $block ) ) ) );
 	}
