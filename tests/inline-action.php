@@ -46,4 +46,10 @@ $native['attrs']['style'] = array( 'spacing' => array( 'padding' => '1rem' ) );
 $result = run_action( 'copy', $native );
 if ( $result->status !== 409 ) { throw new Exception( 'Native style should require native controls.' ); }
 
+$cover = $block;
+$cover['attrs'] = array( 'minHeight' => 120, 'minHeightUnit' => 'vh' );
+$cover['innerContent'] = array( '<div class="wp-block-cover" style="min-height:120vh">Cover</div>' );
+$result = run_action( 'copy', $cover );
+if ( $result->status !== 409 ) { throw new Exception( 'Native minimum height must not be copied.' ); }
+
 echo "Copy, delete, nested-scope, and native-control checks passed.\n";

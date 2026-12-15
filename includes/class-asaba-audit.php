@@ -125,6 +125,7 @@ final class ASABA_Audit {
 			<div class="asaba-header"><div><h2><?php echo esc_html( $labels[ $type ] ); ?></h2><p><?php echo esc_html( $descriptions[ $type ] ); ?></p></div><button type="button" class="button button-primary" id="asaba-scan">Scan now</button></div>
 			<div id="asaba-progress" class="asaba-progress" role="status" aria-live="polite" <?php echo is_array( $job ) && 'running' === ( $job['status'] ?? '' ) ? '' : 'hidden'; ?>><div class="asaba-progress-top"><strong id="asaba-progress-label">Scanning pages…</strong><span id="asaba-progress-count"></span></div><progress id="asaba-progress-bar" max="100" value="0"></progress></div>
 			<div id="asaba-message" role="status" aria-live="polite"></div>
+			<?php if ( $active && ( ! is_array( $job ) || ( $job['scanner_version'] ?? '' ) !== ASABA_VERSION ) ) : ?><div class="notice notice-info inline"><p>These results use an older scanner. Select <strong>Scan now</strong> to refresh them with the current native-control checks.</p></div><?php endif; ?>
 			<h2>Last completed scan</h2>
 			<?php if ( ! $active ) : ?><p>Run a scan to find affected blocks.</p><?php else : ?>
 				<p><?php echo esc_html( sprintf( '%d affected blocks.', $count ) ); ?></p>
@@ -157,7 +158,7 @@ final class ASABA_Audit {
 		}
 		global $wpdb;
 		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type='page' AND post_status NOT IN ('trash','auto-draft','inherit')" );
-		$job = array( 'run_id' => wp_generate_uuid4(), 'status' => 'running', 'cursor' => 0, 'total' => $total, 'checked' => 0, 'blocks' => 0, 'found' => 0, 'updated' => time(), 'error' => '' );
+		$job = array( 'run_id' => wp_generate_uuid4(), 'status' => 'running', 'cursor' => 0, 'total' => $total, 'checked' => 0, 'blocks' => 0, 'found' => 0, 'updated' => time(), 'error' => '', 'scanner_version' => ASABA_VERSION );
 		update_option( self::JOB_PREFIX . $type, $job, false );
 		self::schedule( $type, $job['run_id'] );
 		wp_send_json_success( $job );
@@ -257,6 +258,27 @@ final class ASABA_Audit {
 			$html = preg_replace_callback( '/^([\s]*<[^>]+>)/s', static function ( $match ) {
 				return preg_replace( '/\sstyle\s*=\s*(["\']).*?\1/is', '', $match[1], 1 );
 			}, $html, 1 );
+		} elseif ( array_intersect( array_keys( $block['attrs'] ), array( 'minHeight', 'minWidth', 'maxHeight', 'maxWidth', 'height', 'width', 'aspectRatio' ) ) ) {
+			// Some blocks, including Cover, save Dimensions controls as top-level attributes.
+			$html = preg_replace_callback( '/^([\s]*<[^>]+>)/s', static function ( $match ) use ( $block ) {
+				return preg_replace_callback( '/\sstyle\s*=\s*(["\'])(.*?)\1/is', static function ( $style_match ) use ( $block ) {
+					$declarations = explode( ';', html_entity_decode( $style_match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+					$remaining = array();
+					$dimensions = array( 'min-height' => 'minHeight', 'min-width' => 'minWidth', 'max-height' => 'maxHeight', 'max-width' => 'maxWidth', 'height' => 'height', 'width' => 'width', 'aspect-ratio' => 'aspectRatio' );
+					foreach ( $declarations as $declaration ) {
+						if ( false === strpos( $declaration, ':' ) ) { continue; }
+						list( $property, $value ) = explode( ':', $declaration, 2 );
+						$property = strtolower( trim( $property ) );
+						$value = trim( $value );
+						$attribute = $dimensions[ $property ] ?? null;
+						$native = $attribute && isset( $block['attrs'][ $attribute ] ) && is_scalar( $block['attrs'][ $attribute ] ) ? (string) $block['attrs'][ $attribute ] : '';
+						if ( $native !== '' && is_numeric( $native ) ) { $native .= (string) ( $block['attrs'][ $attribute . 'Unit' ] ?? 'px' ); }
+						if ( $native !== '' && preg_replace( '/\s+/', '', $native ) === preg_replace( '/\s+/', '', $value ) ) { continue; }
+						$remaining[] = trim( $declaration );
+					}
+					return $remaining ? ' style=' . $style_match[1] . implode( ';', $remaining ) . $style_match[1] : '';
+				}, $match[1], 1 );
+			}, $html, 1 );
 		}
 		return self::inline_styles( $html );
 	}
@@ -319,11 +341,11 @@ final class ASABA_Audit {
 		$indices = array_map( 'intval', explode( '/', $path ) );
 		$block = self::path_block( $blocks, $indices );
 		if ( ! $block ) { wp_send_json_error( array( 'message' => 'Block no longer exists.' ), 404 ); }
-		$original = self::own_html( $block );
-		$styles = self::inline_styles( $original );
+		$styles = self::block_inline_styles( $block );
 		if ( ! $styles ) { wp_send_json_error( array( 'message' => 'No inline style remains on this block.' ), 409 ); }
 		if ( count( $styles ) !== 1 ) { wp_send_json_error( array( 'message' => 'This block has multiple styled elements. Edit this block manually so each element keeps its own CSS.' ), 409 ); }
 		if ( self::has_native_style( $block ) ) { wp_send_json_error( array( 'message' => 'This block uses native style controls. Edit those controls directly.' ), 409 ); }
+		if ( array_intersect( array_keys( $block['attrs'] ), array( 'minHeight', 'minWidth', 'maxHeight', 'maxWidth', 'height', 'width', 'aspectRatio' ) ) ) { wp_send_json_error( array( 'message' => 'This block combines a native dimension control with authored CSS. Edit it manually to preserve the native setting.' ), 409 ); }
 		$css = trim( $styles[0] );
 		$changed = false;
 		foreach ( $block['innerContent'] as &$part ) {

@@ -14,11 +14,13 @@ $blocks = array(
 	block( 'core/paragraph', array( 'style' => array( 'color' => array( 'text' => '#222222' ) ) ), '<p style="color:#222222">Native</p>' ),
 	block( 'core/paragraph', array( 'style' => array( 'css' => 'color: blue; padding: 1rem;' ) ), '<p>Named</p>' ),
 	block( 'core/group', array( 'style' => array( 'spacing' => array( 'padding' => '1rem' ) ) ), '<div style="padding:1rem"><span style="color:red">Child style</span></div>' ),
+	block( 'core/cover', array( 'minHeight' => 120, 'minHeightUnit' => 'vh' ), '<div class="wp-block-cover" style="min-height:120vh">Cover</div>' ),
+	block( 'core/cover', array( 'minHeight' => 120, 'minHeightUnit' => 'vh' ), '<div class="wp-block-cover" style="min-height:120vh;color:#abc">Mixed</div>' ),
 );
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
 $expected = array(
-	'inline' => array( '0', '3' ),
+	'inline' => array( '0', '3', '5' ),
 	'colours' => array( '0/0', '2' ),
 	'pixels' => array( '0/0' ),
 );
@@ -26,7 +28,7 @@ foreach ( $expected as $type => $paths ) {
 	$actual = array();
 	$count = 0;
 	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path ) use ( &$actual ) { $actual[] = $path; }, &$count ) );
-	if ( $actual !== $paths || $count !== 5 ) {
+	if ( $actual !== $paths || $count !== 7 ) {
 		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ", count $count\n" );
 		exit( 1 );
 	}

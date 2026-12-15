@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AS AI Block Audit
  * Description: Find inline styles, hard-coded colours and pixel values in page blocks.
- * Version: 0.1.1
+ * Version: 0.1.2
  * Author: AlphaSys
  * Author URI: https://alphasys.com.au
  * Update URI: https://github.com/cchatterton/as-ai-block-audit
@@ -14,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'ASABA_VERSION', '0.1.1' );
+define( 'ASABA_VERSION', '0.1.2' );
 define( 'ASABA_FILE', __FILE__ );
 
 require_once __DIR__ . '/includes/controller-client.php';
