@@ -329,6 +329,12 @@ final class ASABA_Audit {
 
 	private static function block_inline_styles( array $block ): array {
 		$native_values = self::attribute_values( self::saved_attributes( $block ) );
+		$focal = $block['attrs']['focalPoint'] ?? null;
+		$native_focal_position = 'core/cover' === ( $block['blockName'] ?? '' )
+			&& is_array( $focal ) && isset( $focal['x'], $focal['y'] )
+			&& is_numeric( $focal['x'] ) && is_numeric( $focal['y'] )
+			? round( (float) $focal['x'] * 100 ) . '% ' . round( (float) $focal['y'] * 100 ) . '%'
+			: null;
 		$unmatched_styles = array();
 		foreach ( self::inline_style_entries( self::own_html( $block ) ) as $entry ) {
 			$style = $entry['style'];
@@ -344,6 +350,10 @@ final class ASABA_Audit {
 				}
 				list( $property, $value ) = explode( ':', $declaration, 2 );
 				$native_default_position = $cover_background && 'background-position' === strtolower( trim( $property ) ) && '50%50%' === self::normalized_value( $value );
+				$cover_focal_position = null !== $native_focal_position
+					&& ( ( 'object-position' === strtolower( trim( $property ) ) && in_array( $entry['tag'], array( 'img', 'video' ), true ) )
+						|| ( 'background-position' === strtolower( trim( $property ) ) && 'div' === $entry['tag'] ) )
+					&& self::normalized_value( $value ) === self::normalized_value( $native_focal_position );
 				$image_height_auto = 'core/image' === ( $block['blockName'] ?? '' )
 					&& 'img' === $entry['tag']
 					&& 'height' === strtolower( trim( $property ) )
@@ -355,7 +365,7 @@ final class ASABA_Audit {
 					&& '1em' === self::normalized_value( $value )
 					&& preg_match( '/\bdata-icon\s*=/', $entry['htmlTag'] )
 					&& preg_match( '/\bclass\s*=\s*(["\'])[^"\']*\bsvg-inline--fa\b[^"\']*\1/i', $entry['htmlTag'] );
-				if ( $native_default_position || $image_height_auto || $font_awesome_icon_size || isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
+				if ( $native_default_position || $cover_focal_position || $image_height_auto || $font_awesome_icon_size || isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
 				else { $unmatched[] = trim( $declaration ); }
 			}
 			if ( $unmatched ) { $unmatched_styles[] = $matched ? implode( ';', $unmatched ) : $style; }

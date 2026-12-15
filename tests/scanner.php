@@ -42,6 +42,10 @@ $blocks = array(
 	block( 'core/paragraph', array( 'fontSize' => 'small' ), '<p><span class="wp-rich-text-font-awesome-icon wp-font-awesome-icon"><svg data-icon="arrow-right" class="svg-inline--fa fa-arrow-right" style="font-size:1em"><path/></svg></span></p>' ),
 	block( 'core/paragraph', array(), '<p><span class="wp-rich-text-font-awesome-icon wp-font-awesome-icon"><svg style="font-size:1em;stroke:red" class="svg-inline--fa fa-arrow-right" data-icon="arrow-right"><path/></svg></span></p>' ),
 	block( 'core/paragraph', array(), '<p><svg style="font-size:1em"><path/></svg></p>' ),
+	block( 'core/cover', array( 'focalPoint' => array( 'x' => 0.66, 'y' => 0.5 ), 'minHeight' => 40, 'minHeightUnit' => 'vh' ), '<div style="min-height:40vh"><img class="wp-block-cover__image-background" style="object-position:66% 50%" data-object-position="66% 50%"/></div>' ),
+	block( 'core/cover', array( 'focalPoint' => array( 'x' => 0.66, 'y' => 0.5 ) ), '<div><img class="wp-block-cover__image-background" style="object-position:66% 50%;opacity:.5"/></div>' ),
+	block( 'core/cover', array( 'focalPoint' => array( 'x' => 0.66, 'y' => 0.5 ) ), '<div><img class="wp-block-cover__image-background" style="object-position:70% 50%"/></div>' ),
+	block( 'core/cover', array( 'focalPoint' => array( 'x' => 0.66, 'y' => 0.5 ) ), '<div class="wp-block-cover__image-background" style="background-position:66% 50%"></div>' ),
 );
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
@@ -72,7 +76,7 @@ if ( $display->invoke( null, '0/0/4/0' ) !== '1/1/5/1' || $display->invoke( null
 	throw new Exception( 'Displayed paths must start at one.' );
 }
 $expected = array(
-	'inline' => array( '0', '3', '5', '8', '10', '12', '14', '16', '18', '19', '21', '23', '24' ),
+	'inline' => array( '0', '3', '5', '8', '10', '12', '14', '16', '18', '19', '21', '23', '24', '26', '27' ),
 	'colours' => array( '0/0', '2' ),
 	'pixels' => array( '0/0' ),
 );
@@ -81,7 +85,7 @@ foreach ( $expected as $type => $paths ) {
 	$details = array();
 	$count = 0;
 	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path, $name, $detail ) use ( &$actual, &$details ) { $actual[] = $path; $details[ $path ] = $detail; }, &$count ) );
-	if ( $actual !== $paths || $count !== 26 ) {
+	if ( $actual !== $paths || $count !== 30 ) {
 		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ', details ' . json_encode( $details ) . ", count $count\n" );
 		exit( 1 );
 	}
@@ -94,5 +98,7 @@ foreach ( $expected as $type => $paths ) {
 	if ( 'inline' === $type && ( $details['21'] ?? '' ) !== 'border:1px solid red' ) { throw new Exception( 'Native Group preset padding must be excluded without hiding custom CSS.' ); }
 	if ( 'inline' === $type && ( $details['23'] ?? '' ) !== 'stroke:red' ) { throw new Exception( 'Font Awesome SVG sizing must be excluded without hiding custom icon CSS.' ); }
 	if ( 'inline' === $type && ( $details['24'] ?? '' ) !== 'font-size:1em' ) { throw new Exception( 'Other SVG inline styles must remain visible.' ); }
+	if ( 'inline' === $type && ( $details['26'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Cover focal position should be native without hiding separate CSS.' ); }
+	if ( 'inline' === $type && ( $details['27'] ?? '' ) !== 'object-position:70% 50%' ) { throw new Exception( 'A position differing from the Cover focal point must be reported.' ); }
 }
 echo "Scanner paths, native-style exclusion, and Additional CSS triggers passed.\n";
