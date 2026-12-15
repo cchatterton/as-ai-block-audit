@@ -265,6 +265,7 @@ final class ASABA_Audit {
 					$declarations = explode( ';', html_entity_decode( $style_match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 					$remaining = array();
 					$dimensions = array( 'min-height' => 'minHeight', 'min-width' => 'minWidth', 'max-height' => 'maxHeight', 'max-width' => 'maxWidth', 'height' => 'height', 'width' => 'width', 'aspect-ratio' => 'aspectRatio' );
+					if ( 'core/column' === $block['blockName'] ) { $dimensions['flex-basis'] = 'width'; }
 					foreach ( $declarations as $declaration ) {
 						if ( false === strpos( $declaration, ':' ) ) { continue; }
 						list( $property, $value ) = explode( ':', $declaration, 2 );

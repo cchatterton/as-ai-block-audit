@@ -52,4 +52,11 @@ $cover['innerContent'] = array( '<div class="wp-block-cover" style="min-height:1
 $result = run_action( 'copy', $cover );
 if ( $result->status !== 409 ) { throw new Exception( 'Native minimum height must not be copied.' ); }
 
+$column = $block;
+$column['blockName'] = 'core/column';
+$column['attrs'] = array( 'width' => '35%' );
+$column['innerContent'] = array( '<div class="wp-block-column" style="flex-basis:35%">Column</div>' );
+$result = run_action( 'copy', $column );
+if ( $result->status !== 409 ) { throw new Exception( 'Native column width must not be copied.' ); }
+
 echo "Copy, delete, nested-scope, and native-control checks passed.\n";
