@@ -3,7 +3,7 @@ Contributors: alphasys
 Tags: blocks, audit, css, editor
 Requires at least: 6.8
 Requires PHP: 7.4
-Stable tag: 0.1.8
+Stable tag: 0.1.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -24,6 +24,10 @@ Each scan persists in WordPress options and Cron, so it can continue after leavi
 Install and activate the plugin ZIP in WordPress. The AlphaSys Update Controller is optional for operation and provides updates from the AlphaSys collection.
 
 == Changelog ==
+
+= 0.1.9 =
+* Exclude Image block height:auto written by WordPress when Width is set and Height is empty.
+* Continue reporting unrelated inline styles on the same image or its outer Figure.
 
 = 0.1.8 =
 * Treat WordPress preset references and their equivalent CSS variables as the same native value, including Spacer height.

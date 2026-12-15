@@ -34,6 +34,11 @@ $blocks = array(
 	block( 'core/cover', array( 'url' => 'https://example.test/image.jpg', 'minHeight' => 549, 'minHeightUnit' => 'px' ), '<div class="wp-block-cover" style="min-height:549px"><div class="wp-block-cover__image-background" style="background-position:50% 50%;background-image:url(https://example.test/image.jpg);opacity:.4"></div></div>' ),
 	block( 'core/spacer', array( 'height' => 'var:preset|spacing|50' ), '<div style="height:var(--wp--preset--spacing--50)" aria-hidden="true" class="wp-block-spacer"></div>' ),
 	block( 'core/spacer', array( 'height' => 'var:preset|spacing|50' ), '<div style="height:var(--wp--preset--spacing--50);opacity:.5" aria-hidden="true" class="wp-block-spacer"></div>' ),
+	block( 'core/image', array( 'width' => '100%', 'aspectRatio' => '3/2', 'scale' => 'cover' ), '<figure class="wp-block-image"><img src="image.jpg" style="aspect-ratio:3/2;object-fit:cover;width:100%;height:auto"/></figure>' ),
+	block( 'core/image', array( 'width' => '100%', 'aspectRatio' => '3/2', 'scale' => 'cover' ), '<figure class="wp-block-image"><img src="image.jpg" style="aspect-ratio:3/2;object-fit:cover;width:100%;height:auto;opacity:.5"/></figure>' ),
+	block( 'core/image', array( 'width' => '100%' ), '<figure class="wp-block-image" style="height:auto"><img src="image.jpg" style="width:100%;height:auto"/></figure>' ),
+	block( 'core/group', array( 'style' => array( 'spacing' => array( 'padding' => array( 'top' => 'var:preset|spacing|30', 'bottom' => 'var:preset|spacing|30' ) ) ) ), '<div class="wp-block-group" style="padding-top:var(--wp--preset--spacing--30);padding-bottom:var(--wp--preset--spacing--30)"></div>' ),
+	block( 'core/group', array( 'style' => array( 'spacing' => array( 'padding' => array( 'top' => 'var:preset|spacing|30', 'bottom' => 'var:preset|spacing|30' ) ) ) ), '<div class="wp-block-group" style="padding-top:var(--wp--preset--spacing--30);padding-bottom:var(--wp--preset--spacing--30);border:1px solid red"></div>' ),
 );
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
@@ -64,7 +69,7 @@ if ( $display->invoke( null, '0/0/4/0' ) !== '1/1/5/1' || $display->invoke( null
 	throw new Exception( 'Displayed paths must start at one.' );
 }
 $expected = array(
-	'inline' => array( '0', '3', '5', '8', '10', '12', '14', '16' ),
+	'inline' => array( '0', '3', '5', '8', '10', '12', '14', '16', '18', '19', '21' ),
 	'colours' => array( '0/0', '2' ),
 	'pixels' => array( '0/0' ),
 );
@@ -73,13 +78,16 @@ foreach ( $expected as $type => $paths ) {
 	$details = array();
 	$count = 0;
 	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path, $name, $detail ) use ( &$actual, &$details ) { $actual[] = $path; $details[ $path ] = $detail; }, &$count ) );
-	if ( $actual !== $paths || $count !== 18 ) {
-		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ", count $count\n" );
+	if ( $actual !== $paths || $count !== 23 ) {
+		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ', details ' . json_encode( $details ) . ", count $count\n" );
 		exit( 1 );
 	}
 	if ( 'inline' === $type && ( $details['10'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Only unmatched Image CSS should be reported.' ); }
 	if ( 'inline' === $type && ( $details['12'] ?? '' ) !== 'color:red' ) { throw new Exception( 'Spacer default height should be excluded.' ); }
 	if ( 'inline' === $type && ( $details['14'] ?? '' ) !== 'opacity:.4' ) { throw new Exception( 'Cover image and default position should be excluded.' ); }
 	if ( 'inline' === $type && ( $details['16'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'The Spacer preset height should be treated as a native value, including in mixed styles.' ); }
+	if ( 'inline' === $type && ( $details['18'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'WordPress Image height:auto should be excluded without hiding custom image CSS.' ); }
+	if ( 'inline' === $type && ( $details['19'] ?? '' ) !== 'height:auto' ) { throw new Exception( 'Only the Image element gets the native height:auto exception.' ); }
+	if ( 'inline' === $type && ( $details['21'] ?? '' ) !== 'border:1px solid red' ) { throw new Exception( 'Native Group preset padding must be excluded without hiding custom CSS.' ); }
 }
 echo "Scanner paths, native-style exclusion, and Additional CSS triggers passed.\n";

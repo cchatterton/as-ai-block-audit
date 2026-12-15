@@ -268,15 +268,19 @@ final class ASABA_Audit {
 		return $visible;
 	}
 
-	private static function inline_styles( string $html ): array {
-		$styles = array();
-		if ( preg_match_all( '/<[^>]+\sstyle\s*=\s*(["\'])(.*?)\1/is', $html, $matches ) ) {
-			foreach ( $matches[2] as $style ) {
-				$style = trim( html_entity_decode( $style, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
-				if ( $style !== '' ) { $styles[] = $style; }
+	private static function inline_style_entries( string $html ): array {
+		$entries = array();
+		if ( preg_match_all( '/<([a-z][\w:-]*)\b[^>]*\sstyle\s*=\s*(["\'])(.*?)\2/is', $html, $matches, PREG_SET_ORDER ) ) {
+			foreach ( $matches as $match ) {
+				$style = trim( html_entity_decode( $match[3], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+				if ( '' !== $style ) { $entries[] = array( 'tag' => strtolower( $match[1] ), 'style' => $style ); }
 			}
 		}
-		return $styles;
+		return $entries;
+	}
+
+	private static function inline_styles( string $html ): array {
+		return array_column( self::inline_style_entries( $html ), 'style' );
 	}
 
 	private static function normalized_value( string $value ): string {
@@ -325,7 +329,8 @@ final class ASABA_Audit {
 	private static function block_inline_styles( array $block ): array {
 		$native_values = self::attribute_values( self::saved_attributes( $block ) );
 		$unmatched_styles = array();
-		foreach ( self::inline_styles( self::own_html( $block ) ) as $style ) {
+		foreach ( self::inline_style_entries( self::own_html( $block ) ) as $entry ) {
+			$style = $entry['style'];
 			$unmatched = array();
 			$matched = false;
 			$cover_background = 'core/cover' === ( $block['blockName'] ?? '' )
@@ -338,7 +343,13 @@ final class ASABA_Audit {
 				}
 				list( $property, $value ) = explode( ':', $declaration, 2 );
 				$native_default_position = $cover_background && 'background-position' === strtolower( trim( $property ) ) && '50%50%' === self::normalized_value( $value );
-				if ( $native_default_position || isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
+				$image_height_auto = 'core/image' === ( $block['blockName'] ?? '' )
+					&& 'img' === $entry['tag']
+					&& 'height' === strtolower( trim( $property ) )
+					&& 'auto' === self::normalized_value( $value )
+					&& array_key_exists( 'width', $block['attrs'] ?? array() )
+					&& ( ! isset( $block['attrs']['height'] ) || 'auto' === $block['attrs']['height'] );
+				if ( $native_default_position || $image_height_auto || isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
 				else { $unmatched[] = trim( $declaration ); }
 			}
 			if ( $unmatched ) { $unmatched_styles[] = $matched ? implode( ';', $unmatched ) : $style; }
