@@ -19,21 +19,29 @@ $blocks = array(
 	block( 'core/column', array( 'width' => '35%' ), '<div class="wp-block-column" style="flex-basis:35%">First column</div>' ),
 	block( 'core/column', array( 'width' => '65%' ), '<div class="wp-block-column" style="flex-basis:65%">Second column</div>' ),
 	block( 'core/column', array( 'width' => '35%' ), '<div class="wp-block-column" style="flex-basis:35%;color:#abc">Mixed column</div>' ),
+	block( 'core/image', array( 'id' => 3040, 'aspectRatio' => '4/3', 'scale' => 'cover' ), '<figure class="wp-block-image"><img src="image.jpg" style="aspect-ratio:4/3;object-fit:cover"/></figure>' ),
+	block( 'core/image', array( 'id' => 3040, 'aspectRatio' => '4/3', 'scale' => 'cover' ), '<figure class="wp-block-image"><img src="image.jpg" style="aspect-ratio:4/3;object-fit:cover;opacity:.5"/></figure>' ),
 );
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
+$display = new ReflectionMethod( ASABA_Audit::class, 'display_path' );
+if ( $display->invoke( null, '0/0/4/0' ) !== '1/1/5/1' || $display->invoke( null, '0/0/4/1' ) !== '1/1/5/2' ) {
+	throw new Exception( 'Displayed paths must start at one.' );
+}
 $expected = array(
-	'inline' => array( '0', '3', '5', '8' ),
+	'inline' => array( '0', '3', '5', '8', '10' ),
 	'colours' => array( '0/0', '2' ),
 	'pixels' => array( '0/0' ),
 );
 foreach ( $expected as $type => $paths ) {
 	$actual = array();
+	$details = array();
 	$count = 0;
-	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path ) use ( &$actual ) { $actual[] = $path; }, &$count ) );
-	if ( $actual !== $paths || $count !== 10 ) {
+	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path, $name, $detail ) use ( &$actual, &$details ) { $actual[] = $path; $details[ $path ] = $detail; }, &$count ) );
+	if ( $actual !== $paths || $count !== 12 ) {
 		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ", count $count\n" );
 		exit( 1 );
 	}
+	if ( 'inline' === $type && ( $details['10'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Only unmatched Image CSS should be reported.' ); }
 }
 echo "Scanner paths, native-style exclusion, and Additional CSS triggers passed.\n";

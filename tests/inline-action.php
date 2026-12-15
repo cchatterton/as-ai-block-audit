@@ -59,4 +59,9 @@ $column['innerContent'] = array( '<div class="wp-block-column" style="flex-basis
 $result = run_action( 'copy', $column );
 if ( $result->status !== 409 ) { throw new Exception( 'Native column width must not be copied.' ); }
 
+$mixed = $column;
+$mixed['innerContent'] = array( '<div class="wp-block-column" style="flex-basis:35%;color:#abc">Column</div>' );
+$result = run_action( 'copy', $mixed );
+if ( $result->status !== 409 ) { throw new Exception( 'Mixed native and authored declarations must not be copied together.' ); }
+
 echo "Copy, delete, nested-scope, and native-control checks passed.\n";

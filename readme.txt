@@ -3,7 +3,7 @@ Contributors: alphasys
 Tags: blocks, audit, css, editor
 Requires at least: 6.8
 Requires PHP: 7.4
-Stable tag: 0.1.3
+Stable tag: 0.1.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -13,7 +13,7 @@ Find inline styles, hard-coded colours and pixel values in WordPress page blocks
 
 AI Block Audit has three reports: Inline CSS, Colours, and Pixels. Each report scans pages in the background and records the page, nested block path, and detected value. Results link to the block in the editor.
 
-The Inline Style inspector panel can move a block's outer HTML style attribute to its Advanced > Additional CSS field or delete the attribute. The action saves a WordPress revision and reloads the editor. It leaves blocks with native WordPress style settings alone. A style on a child HTML element must be edited manually because moving it to block-level CSS could change its scope.
+The Inline CSS report examines HTML style attributes in saved block markup and removes declarations whose values match the same block's saved attributes. The Inline Style inspector panel can move a fully unmatched outer HTML style attribute to its Advanced > Additional CSS field or delete it. The action saves a WordPress revision and reloads the editor. A style that mixes matching and unmatched declarations, or is on a child HTML element, must be edited manually to preserve its native settings and scope.
 
 Colours and Pixels identify literal values in per-block Additional CSS. Fixes are manual. The two reports exclude a block while it still has an inline style, so it enters them after its inline style is moved.
 
@@ -24,6 +24,11 @@ Each scan persists in WordPress options and Cron, so it can continue after leavi
 Install and activate the plugin ZIP in WordPress. The AlphaSys Update Controller is optional for operation and provides updates from the AlphaSys collection.
 
 == Changelog ==
+
+= 0.1.4 =
+* Show block paths as positions starting at 1 while retaining internal paths for editor links.
+* Report only HTML inline CSS declarations whose values do not match the block's saved attributes.
+* Protect mixed native and authored inline styles from automatic copy or delete actions.
 
 = 0.1.3 =
 * Exclude the Column block's native Width setting saved as flex-basis from Inline CSS findings and editor actions.

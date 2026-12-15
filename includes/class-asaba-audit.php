@@ -77,7 +77,14 @@ final class ASABA_Audit {
 		if ( ! $post || 'page' !== $post->post_type ) { return; }
 		$map = array();
 		$count = 0;
-		self::walk( parse_blocks( $post->post_content ), '', 'inline', static function ( $path, $name, $detail ) use ( &$map ) { $map[ $path ] = $detail; }, $count );
+		$blocks = parse_blocks( $post->post_content );
+		self::walk( $blocks, '', 'inline', static function ( $path, $name, $detail ) use ( &$map ) { $map[ $path ] = array( 'detail' => $detail ); }, $count );
+		foreach ( $map as $path => &$finding ) {
+			$block = self::path_block( $blocks, array_map( 'intval', explode( '/', $path ) ) );
+			$raw = $block ? self::inline_styles( self::own_html( $block ) ) : array();
+			$finding['canAct'] = $block && count( $raw ) === 1 && $raw === self::block_inline_styles( $block ) && preg_match( '/^\s*<[^>]+\sstyle\s*=\s*(["\']).*?\1/is', self::own_html( $block ) );
+		}
+		unset( $finding );
 		wp_enqueue_script( 'asaba-editor', plugins_url( 'assets/editor.js', ASABA_FILE ), array( 'wp-element', 'wp-hooks', 'wp-compose', 'wp-block-editor', 'wp-blocks', 'wp-components', 'wp-data', 'wp-notices' ), ASABA_VERSION, true );
 		wp_enqueue_style( 'asaba-editor', plugins_url( 'assets/editor.css', ASABA_FILE ), array(), ASABA_VERSION );
 		wp_add_inline_script( 'asaba-editor', 'window.asabaEditor=' . wp_json_encode( array(
@@ -93,6 +100,10 @@ final class ASABA_Audit {
 		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
 		$type = str_replace( 'asaba-', '', $page );
 		return self::allowed_type( $type ) ? $type : 'inline';
+	}
+
+	private static function display_path( string $path ): string {
+		return implode( '/', array_map( static function ( $index ) { return (string) ( (int) $index + 1 ); }, explode( '/', $path ) ) );
 	}
 
 	public static function page(): void {
@@ -125,16 +136,17 @@ final class ASABA_Audit {
 			<div class="asaba-header"><div><h2><?php echo esc_html( $labels[ $type ] ); ?></h2><p><?php echo esc_html( $descriptions[ $type ] ); ?></p></div><button type="button" class="button button-primary" id="asaba-scan">Scan now</button></div>
 			<div id="asaba-progress" class="asaba-progress" role="status" aria-live="polite" <?php echo is_array( $job ) && 'running' === ( $job['status'] ?? '' ) ? '' : 'hidden'; ?>><div class="asaba-progress-top"><strong id="asaba-progress-label">Scanning pages…</strong><span id="asaba-progress-count"></span></div><progress id="asaba-progress-bar" max="100" value="0"></progress></div>
 			<div id="asaba-message" role="status" aria-live="polite"></div>
-			<?php if ( $active && ( ! is_array( $job ) || ( $job['scanner_version'] ?? '' ) !== ASABA_VERSION ) ) : ?><div class="notice notice-info inline"><p>These results use an older scanner. Select <strong>Scan now</strong> to refresh them with the current native-control checks.</p></div><?php endif; ?>
+			<?php if ( $active && ( ! is_array( $job ) || ( $job['scanner_version'] ?? '' ) !== ASABA_SCANNER_VERSION ) ) : ?><div class="notice notice-info inline"><p>These results use an older scanner. Select <strong>Scan now</strong> to refresh them with the current native-control checks.</p></div><?php endif; ?>
 			<h2>Last completed scan</h2>
 			<?php if ( ! $active ) : ?><p>Run a scan to find affected blocks.</p><?php else : ?>
 				<p><?php echo esc_html( sprintf( '%d affected blocks.', $count ) ); ?></p>
+				<p class="description">Block paths start at 1. Each number is the block’s position inside the preceding block.</p>
 				<div class="asaba-table-scroll"><table class="widefat striped"><thead><tr><th scope="col">Page</th><th scope="col">Block path</th><th scope="col">Found</th><th scope="col">Edit</th></tr></thead><tbody>
 				<?php foreach ( $rows as $row ) :
 					$post = get_post( $row->post_id );
 					if ( ! $post || ! current_user_can( 'edit_post', $post->ID ) ) { continue; }
 					$url = add_query_arg( array( 'asaba_path' => $row->block_path ), get_edit_post_link( $post->ID, 'raw' ) );
-					?><tr><td><a href="<?php echo esc_url( get_permalink( $post ) ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( get_the_title( $post ) ?: '(untitled)' ); ?><span class="screen-reader-text"> (opens in new tab)</span></a></td><td><code><?php echo esc_html( $row->block_path ); ?></code><br><?php echo esc_html( $row->block_name ); ?></td><td><code><?php echo esc_html( $row->detail ); ?></code></td><td><a class="button" href="<?php echo esc_url( $url ); ?>">Open block</a></td></tr>
+					?><tr><td><a href="<?php echo esc_url( get_permalink( $post ) ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( get_the_title( $post ) ?: '(untitled)' ); ?><span class="screen-reader-text"> (opens in new tab)</span></a></td><td><code><?php echo esc_html( self::display_path( $row->block_path ) ); ?></code><br><?php echo esc_html( $row->block_name ); ?></td><td><code><?php echo esc_html( $row->detail ); ?></code></td><td><a class="button" href="<?php echo esc_url( $url ); ?>">Open block</a></td></tr>
 				<?php endforeach; ?>
 				</tbody></table></div>
 				<?php if ( $count > $per_page ) : ?><div class="tablenav"><div class="tablenav-pages"><?php echo wp_kses_post( paginate_links( array( 'base' => add_query_arg( 'paged', '%#%' ), 'format' => '', 'current' => $paged, 'total' => (int) ceil( $count / $per_page ), 'prev_text' => '‹ Previous', 'next_text' => 'Next ›' ) ) ); ?></div></div><?php endif; ?>
@@ -158,7 +170,7 @@ final class ASABA_Audit {
 		}
 		global $wpdb;
 		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type='page' AND post_status NOT IN ('trash','auto-draft','inherit')" );
-		$job = array( 'run_id' => wp_generate_uuid4(), 'status' => 'running', 'cursor' => 0, 'total' => $total, 'checked' => 0, 'blocks' => 0, 'found' => 0, 'updated' => time(), 'error' => '', 'scanner_version' => ASABA_VERSION );
+		$job = array( 'run_id' => wp_generate_uuid4(), 'status' => 'running', 'cursor' => 0, 'total' => $total, 'checked' => 0, 'blocks' => 0, 'found' => 0, 'updated' => time(), 'error' => '', 'scanner_version' => ASABA_SCANNER_VERSION );
 		update_option( self::JOB_PREFIX . $type, $job, false );
 		self::schedule( $type, $job['run_id'] );
 		wp_send_json_success( $job );
@@ -235,11 +247,6 @@ final class ASABA_Audit {
 		return implode( '', array_filter( $parts, 'is_string' ) );
 	}
 
-	private static function has_native_style( array $block ): bool {
-		$style = $block['attrs']['style'] ?? array();
-		return is_array( $style ) && (bool) array_diff( array_keys( $style ), array( 'css' ) );
-	}
-
 	private static function inline_styles( string $html ): array {
 		$styles = array();
 		if ( preg_match_all( '/<[^>]+\sstyle\s*=\s*(["\'])(.*?)\1/is', $html, $matches ) ) {
@@ -251,37 +258,46 @@ final class ASABA_Audit {
 		return $styles;
 	}
 
-	private static function block_inline_styles( array $block ): array {
-		$html = self::own_html( $block );
-		if ( self::has_native_style( $block ) ) {
-			// The outer style is generated by editable block settings. A child may still have authored inline CSS.
-			$html = preg_replace_callback( '/^([\s]*<[^>]+>)/s', static function ( $match ) {
-				return preg_replace( '/\sstyle\s*=\s*(["\']).*?\1/is', '', $match[1], 1 );
-			}, $html, 1 );
-		} elseif ( array_intersect( array_keys( $block['attrs'] ), array( 'minHeight', 'minWidth', 'maxHeight', 'maxWidth', 'height', 'width', 'aspectRatio' ) ) ) {
-			// Some blocks, including Cover, save Dimensions controls as top-level attributes.
-			$html = preg_replace_callback( '/^([\s]*<[^>]+>)/s', static function ( $match ) use ( $block ) {
-				return preg_replace_callback( '/\sstyle\s*=\s*(["\'])(.*?)\1/is', static function ( $style_match ) use ( $block ) {
-					$declarations = explode( ';', html_entity_decode( $style_match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
-					$remaining = array();
-					$dimensions = array( 'min-height' => 'minHeight', 'min-width' => 'minWidth', 'max-height' => 'maxHeight', 'max-width' => 'maxWidth', 'height' => 'height', 'width' => 'width', 'aspect-ratio' => 'aspectRatio' );
-					if ( 'core/column' === $block['blockName'] ) { $dimensions['flex-basis'] = 'width'; }
-					foreach ( $declarations as $declaration ) {
-						if ( false === strpos( $declaration, ':' ) ) { continue; }
-						list( $property, $value ) = explode( ':', $declaration, 2 );
-						$property = strtolower( trim( $property ) );
-						$value = trim( $value );
-						$attribute = $dimensions[ $property ] ?? null;
-						$native = $attribute && isset( $block['attrs'][ $attribute ] ) && is_scalar( $block['attrs'][ $attribute ] ) ? (string) $block['attrs'][ $attribute ] : '';
-						if ( $native !== '' && is_numeric( $native ) ) { $native .= (string) ( $block['attrs'][ $attribute . 'Unit' ] ?? 'px' ); }
-						if ( $native !== '' && preg_replace( '/\s+/', '', $native ) === preg_replace( '/\s+/', '', $value ) ) { continue; }
-						$remaining[] = trim( $declaration );
-					}
-					return $remaining ? ' style=' . $style_match[1] . implode( ';', $remaining ) . $style_match[1] : '';
-				}, $match[1], 1 );
-			}, $html, 1 );
+	private static function normalized_value( string $value ): string {
+		return preg_replace( '/\s+/', '', strtolower( trim( $value ) ) );
+	}
+
+	private static function attribute_values( array $attributes ): array {
+		$values = array();
+		foreach ( $attributes as $key => $value ) {
+			if ( 'css' === $key ) { continue; } // Additional CSS is the audit input, not a native control.
+			if ( is_array( $value ) ) {
+				$values += self::attribute_values( $value );
+			} elseif ( is_scalar( $value ) && ! is_bool( $value ) ) {
+				$normalized = self::normalized_value( (string) $value );
+				if ( '' !== $normalized ) { $values[ $normalized ] = true; }
+				$unit_key = $key . 'Unit';
+				if ( is_numeric( $value ) && isset( $attributes[ $unit_key ] ) && is_scalar( $attributes[ $unit_key ] ) ) {
+					$values[ self::normalized_value( (string) $value . (string) $attributes[ $unit_key ] ) ] = true;
+				}
+			}
 		}
-		return self::inline_styles( $html );
+		return $values;
+	}
+
+	private static function block_inline_styles( array $block ): array {
+		$native_values = self::attribute_values( $block['attrs'] ?? array() );
+		$unmatched_styles = array();
+		foreach ( self::inline_styles( self::own_html( $block ) ) as $style ) {
+			$unmatched = array();
+			$matched = false;
+			foreach ( explode( ';', $style ) as $declaration ) {
+				if ( false === strpos( $declaration, ':' ) ) {
+					if ( '' !== trim( $declaration ) ) { $unmatched[] = trim( $declaration ); }
+					continue;
+				}
+				list( , $value ) = explode( ':', $declaration, 2 );
+				if ( isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
+				else { $unmatched[] = trim( $declaration ); }
+			}
+			if ( $unmatched ) { $unmatched_styles[] = $matched ? implode( ';', $unmatched ) : $style; }
+		}
+		return $unmatched_styles;
 	}
 
 	private static function hardcoded_colours( string $css ): array {
@@ -345,8 +361,7 @@ final class ASABA_Audit {
 		$styles = self::block_inline_styles( $block );
 		if ( ! $styles ) { wp_send_json_error( array( 'message' => 'No inline style remains on this block.' ), 409 ); }
 		if ( count( $styles ) !== 1 ) { wp_send_json_error( array( 'message' => 'This block has multiple styled elements. Edit this block manually so each element keeps its own CSS.' ), 409 ); }
-		if ( self::has_native_style( $block ) ) { wp_send_json_error( array( 'message' => 'This block uses native style controls. Edit those controls directly.' ), 409 ); }
-		if ( array_intersect( array_keys( $block['attrs'] ), array( 'minHeight', 'minWidth', 'maxHeight', 'maxWidth', 'height', 'width', 'aspectRatio' ) ) ) { wp_send_json_error( array( 'message' => 'This block combines a native dimension control with authored CSS. Edit it manually to preserve the native setting.' ), 409 ); }
+		if ( $styles !== self::inline_styles( self::own_html( $block ) ) ) { wp_send_json_error( array( 'message' => 'This HTML style also contains a native block setting. Edit the unmatched CSS manually to preserve that setting.' ), 409 ); }
 		$css = trim( $styles[0] );
 		$changed = false;
 		foreach ( $block['innerContent'] as &$part ) {

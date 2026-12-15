@@ -4,7 +4,7 @@ An AlphaSys WordPress plugin for finding and correcting hidden block styling on 
 
 ## Reports
 
-- **Inline CSS** finds HTML `style` attributes in block markup. The editor's **Inline Style** panel offers **Copy Inline Style** and **Delete Inline Style** for a block's outer element. Native WordPress style settings are left to their native controls.
+- **Inline CSS** inspects HTML `style` attributes in saved block markup and reports declarations whose values are not present in that block's saved attributes. The editor's **Inline Style** panel offers **Copy Inline Style** and **Delete Inline Style** when the entire outer style attribute is unmatched. Mixed native and unmatched styles require manual editing to preserve the native setting.
 - **Colours** finds literal hex, RGB(A), and HSL(A) values in per-block Additional CSS (`style.css`).
 - **Pixels** finds `px` values in per-block Additional CSS.
 

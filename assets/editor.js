@@ -51,7 +51,7 @@
 			const path = useSelect(function (s) {
 				return pathFor(props.clientId, s('core/block-editor').getBlocks(), '');
 			}, [props.clientId]);
-			const detail = path === null ? null : config.inlineMap[path];
+			const finding = path === null ? null : config.inlineMap[path];
 			useEffect(function () { setError(''); }, [path]);
 
 			async function perform(mode) {
@@ -73,15 +73,17 @@
 
 			return el(wp.element.Fragment, null,
 				el(BlockEdit, props),
-				props.isSelected && detail && el(InspectorControls, null,
+				props.isSelected && finding && el(InspectorControls, null,
 					el(PanelBody, { title: 'Inline Style', initialOpen: true },
-						el('p', null, 'HTML style found on this block:'),
-						el('code', { className: 'asaba-inspector-code' }, detail),
-						el('p', null, 'Copy moves the outer element’s inline declarations to this block’s Additional CSS. Delete removes them.'),
-						el('div', { className: 'asaba-inspector-actions' },
-							el(Button, { variant: 'secondary', disabled: busy, onClick: () => perform('copy') }, 'Copy Inline Style'),
-							el(Button, { variant: 'tertiary', isDestructive: true, disabled: busy, onClick: () => perform('delete') }, 'Delete Inline Style')
-						),
+						el('p', null, 'Inline CSS not matched to a block setting:'),
+						el('code', { className: 'asaba-inspector-code' }, finding.detail),
+						finding.canAct ? el(wp.element.Fragment, null,
+							el('p', null, 'Copy moves the outer element’s inline declarations to this block’s Additional CSS. Delete removes them.'),
+							el('div', { className: 'asaba-inspector-actions' },
+								el(Button, { variant: 'secondary', disabled: busy, onClick: () => perform('copy') }, 'Copy Inline Style'),
+								el(Button, { variant: 'tertiary', isDestructive: true, disabled: busy, onClick: () => perform('delete') }, 'Delete Inline Style')
+							)
+						) : el('p', null, 'This style shares an HTML attribute with a native setting or is on an inner element. Edit the unmatched CSS manually to preserve the block configuration.'),
 						error && el(Notice, { status: 'error', isDismissible: false }, error)
 					)
 				)
