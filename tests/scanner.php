@@ -10,7 +10,7 @@ class WP_Block_Type_Registry {
 	}
 }
 
-function block( string $name, array $attrs, string $html, array $children = array() ): array {
+function block( ?string $name, array $attrs, string $html, array $children = array() ): array {
 	return array( 'blockName' => $name, 'attrs' => $attrs, 'innerContent' => array( $html ), 'innerBlocks' => $children );
 }
 
@@ -36,6 +36,28 @@ $blocks = array(
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
 $display = new ReflectionMethod( ASABA_Audit::class, 'display_path' );
+$visible = new ReflectionMethod( ASABA_Audit::class, 'editor_blocks' );
+$path_block = new ReflectionMethod( ASABA_Audit::class, 'path_block' );
+// WordPress's PHP parser emits whitespace-only freeform blocks between saved blocks.
+// The editor omits these, so report paths must count only visible blocks.
+$spaced = array(
+	block( null, array(), "\n\n" ),
+	block( 'core/group', array(), '<div></div>', array(
+		block( null, array(), "\n" ),
+		block( 'core/image', array(), '<figure><img style="height:auto"/></figure>' ),
+	) ),
+	block( null, array(), "\n" ),
+);
+$normalized = $visible->invoke( null, $spaced );
+if ( count( $normalized ) !== 1 || count( $normalized[0]['innerBlocks'] ) !== 1 || $path_block->invoke( null, $normalized, array( 0, 0 ) )['blockName'] !== 'core/image' ) {
+	throw new Exception( 'Whitespace-only parser fragments must not change editor block paths.' );
+}
+$spaced_paths = array();
+$spaced_count = 0;
+$method->invokeArgs( null, array( $spaced, '', 'inline', static function ( $path ) use ( &$spaced_paths ) { $spaced_paths[] = $path; }, &$spaced_count ) );
+if ( $spaced_paths !== array( '0/0' ) || $spaced_count !== 2 ) {
+	throw new Exception( 'The scanner must use editor-visible positions at every depth.' );
+}
 if ( $display->invoke( null, '0/0/4/0' ) !== '1/1/5/1' || $display->invoke( null, '0/0/4/1' ) !== '1/1/5/2' ) {
 	throw new Exception( 'Displayed paths must start at one.' );
 }

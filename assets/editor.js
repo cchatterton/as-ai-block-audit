@@ -5,7 +5,7 @@
 	const { createHigherOrderComponent } = wp.compose;
 	const { InspectorControls } = wp.blockEditor;
 	const { PanelBody, Button, Notice } = wp.components;
-	const { useSelect, dispatch, select, subscribe } = wp.data;
+	const { useSelect, dispatch, select } = wp.data;
 	const config = window.asabaEditor;
 
 	function pathFor(clientId, blocks, prefix) {
@@ -28,20 +28,30 @@
 		return block?.clientId || null;
 	}
 
-	const selectPath = new URLSearchParams(window.location.search).get('asaba_path');
+	const query = new URLSearchParams(window.location.search);
+	const selectPath = query.get('asaba_path');
+	const selectName = query.get('asaba_name');
 	if (selectPath && /^\d+(\/\d+)*$/.test(selectPath)) {
 		let tries = 0;
-		const unsubscribe = subscribe(function () {
-			if (++tries > 100) { unsubscribe(); return; }
+		const timer = window.setInterval(function () {
+			if (++tries > 40) {
+				window.clearInterval(timer);
+				dispatch('core/notices').createNotice('warning', 'The reported block could not be located. Run Scan now again in AI Block Audit.', { isDismissible: true });
+				return;
+			}
 			const id = clientFor(selectPath, select('core/block-editor').getBlocks());
 			if (id) {
-				unsubscribe();
+				window.clearInterval(timer);
+				if (selectName && select('core/block-editor').getBlock(id)?.name !== selectName) {
+					dispatch('core/notices').createNotice('warning', 'The page has changed since this scan. Run Scan now again in AI Block Audit to locate the correct block.', { isDismissible: true });
+					return;
+				}
 				dispatch('core/block-editor').selectBlock(id);
 				window.setTimeout(function () {
 					document.querySelector(`[data-block="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 				}, 150);
 			}
-		});
+		}, 250);
 	}
 
 	const withInlineStylePanel = createHigherOrderComponent(function (BlockEdit) {

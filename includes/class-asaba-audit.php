@@ -77,7 +77,7 @@ final class ASABA_Audit {
 		if ( ! $post || 'page' !== $post->post_type ) { return; }
 		$map = array();
 		$count = 0;
-		$blocks = parse_blocks( $post->post_content );
+		$blocks = self::editor_blocks( parse_blocks( $post->post_content ) );
 		self::walk( $blocks, '', 'inline', static function ( $path, $name, $detail ) use ( &$map ) { $map[ $path ] = array( 'detail' => $detail ); }, $count );
 		foreach ( $map as $path => &$finding ) {
 			$block = self::path_block( $blocks, array_map( 'intval', explode( '/', $path ) ) );
@@ -141,12 +141,19 @@ final class ASABA_Audit {
 			<?php if ( ! $active ) : ?><p>Run a scan to find affected blocks.</p><?php else : ?>
 				<p><?php echo esc_html( sprintf( '%d affected blocks.', $count ) ); ?></p>
 				<p class="description">Block paths start at 1. Each number is the block’s position inside the preceding block.</p>
+				<?php $parsed_pages = array(); ?>
 				<div class="asaba-table-scroll"><table class="widefat striped"><thead><tr><th scope="col">Page</th><th scope="col">Block path</th><th scope="col">Found</th><th scope="col">Edit</th></tr></thead><tbody>
 				<?php foreach ( $rows as $row ) :
 					$post = get_post( $row->post_id );
 					if ( ! $post || ! current_user_can( 'edit_post', $post->ID ) ) { continue; }
-					$url = add_query_arg( array( 'asaba_path' => $row->block_path ), get_edit_post_link( $post->ID, 'raw' ) );
-					?><tr><td><a href="<?php echo esc_url( get_permalink( $post ) ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( get_the_title( $post ) ?: '(untitled)' ); ?><span class="screen-reader-text"> (opens in new tab)</span></a></td><td><code><?php echo esc_html( self::display_path( $row->block_path ) ); ?></code><br><?php echo esc_html( $row->block_name ); ?></td><td><code><?php echo esc_html( $row->detail ); ?></code></td><td><a class="button" href="<?php echo esc_url( $url ); ?>">Open block</a></td></tr>
+					$needs_rescan = ! is_array( $job ) || ( $job['scanner_version'] ?? '' ) !== ASABA_SCANNER_VERSION || ( $job['status'] ?? '' ) !== 'complete';
+					if ( ! $needs_rescan ) {
+						if ( ! isset( $parsed_pages[ $post->ID ] ) ) { $parsed_pages[ $post->ID ] = self::editor_blocks( parse_blocks( $post->post_content ) ); }
+						$current = self::path_block( $parsed_pages[ $post->ID ], array_map( 'intval', explode( '/', $row->block_path ) ) );
+						$needs_rescan = ! $current || ( $current['blockName'] ?? 'core/freeform' ) !== $row->block_name || self::finding_detail( $current, $type ) !== $row->detail;
+					}
+					$url = add_query_arg( array( 'asaba_path' => $row->block_path, 'asaba_name' => $row->block_name ), get_edit_post_link( $post->ID, 'raw' ) );
+					?><tr><td><a href="<?php echo esc_url( get_permalink( $post ) ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( get_the_title( $post ) ?: '(untitled)' ); ?><span class="screen-reader-text"> (opens in new tab)</span></a></td><td><code><?php echo esc_html( self::display_path( $row->block_path ) ); ?></code><br><?php echo esc_html( $row->block_name ); ?></td><td><code><?php echo esc_html( $row->detail ); ?></code></td><td><?php if ( $needs_rescan ) : ?>Rescan to locate<?php else : ?><a class="button" href="<?php echo esc_url( $url ); ?>">Open block</a><?php endif; ?></td></tr>
 				<?php endforeach; ?>
 				</tbody></table></div>
 				<?php if ( $count > $per_page ) : ?><div class="tablenav"><div class="tablenav-pages"><?php echo wp_kses_post( paginate_links( array( 'base' => add_query_arg( 'paged', '%#%' ), 'format' => '', 'current' => $paged, 'total' => (int) ceil( $count / $per_page ), 'prev_text' => '‹ Previous', 'next_text' => 'Next ›' ) ) ); ?></div></div><?php endif; ?>
@@ -247,6 +254,20 @@ final class ASABA_Audit {
 		return implode( '', array_filter( $parts, 'is_string' ) );
 	}
 
+	private static function editor_blocks( array $blocks ): array {
+		$visible = array();
+		foreach ( $blocks as $block ) {
+			// The PHP parser includes whitespace-only freeform fragments between blocks.
+			// Gutenberg omits them from List View and from getBlocks().
+			if ( empty( $block['blockName'] ) && '' === trim( $block['innerHTML'] ?? '' ) ) { continue; }
+			if ( ! empty( $block['innerBlocks'] ) ) {
+				$block['innerBlocks'] = self::editor_blocks( $block['innerBlocks'] );
+			}
+			$visible[] = $block;
+		}
+		return $visible;
+	}
+
 	private static function inline_styles( string $html ): array {
 		$styles = array();
 		if ( preg_match_all( '/<[^>]+\sstyle\s*=\s*(["\'])(.*?)\1/is', $html, $matches ) ) {
@@ -337,24 +358,29 @@ final class ASABA_Audit {
 		return array_values( array_unique( $matches[0] ) );
 	}
 
+	private static function finding_detail( array $block, string $type ): string {
+		$inline = self::block_inline_styles( $block );
+		if ( 'inline' === $type ) { return implode( ' | ', $inline ); }
+		if ( $inline ) { return ''; }
+		$css = $block['attrs']['style']['css'] ?? '';
+		if ( ! is_string( $css ) ) { return ''; }
+		$values = 'colours' === $type ? self::hardcoded_colours( $css ) : self::pixels( $css );
+		return implode( ', ', $values );
+	}
+
 	private static function walk( array $blocks, string $prefix, string $type, callable $found, int &$block_count ): void {
+		$blocks = self::editor_blocks( $blocks );
 		foreach ( $blocks as $index => $block ) {
 			$path = $prefix === '' ? (string) $index : $prefix . '/' . $index;
 			++$block_count;
 			$name = $block['blockName'] ?: 'core/freeform';
-			$inline = self::block_inline_styles( $block );
-			$css = $block['attrs']['style']['css'] ?? '';
-			if ( 'inline' === $type && $inline ) {
-				$found( $path, $name, implode( ' | ', $inline ) );
-			} elseif ( 'inline' !== $type && ! $inline && is_string( $css ) ) {
-				$values = 'colours' === $type ? self::hardcoded_colours( $css ) : self::pixels( $css );
-				if ( $values ) { $found( $path, $name, implode( ', ', $values ) ); }
-			}
+			$detail = self::finding_detail( $block, $type );
+			if ( '' !== $detail ) { $found( $path, $name, $detail ); }
 			if ( ! empty( $block['innerBlocks'] ) ) { self::walk( $block['innerBlocks'], $path, $type, $found, $block_count ); }
 		}
 	}
 
-	private static function path_block( array &$blocks, array $indices ): ?array {
+	private static function path_block( array $blocks, array $indices ): ?array {
 		$index = array_shift( $indices );
 		if ( ! isset( $blocks[ $index ] ) ) { return null; }
 		return $indices ? self::path_block( $blocks[ $index ]['innerBlocks'], $indices ) : $blocks[ $index ];
@@ -370,7 +396,7 @@ final class ASABA_Audit {
 		if ( ! $post_id || ! current_user_can( 'edit_post', $post_id ) || 'delete' !== $mode || ! preg_match( '/^\d+(?:\/\d+)*$/', $path ) ) { wp_send_json_error( array( 'message' => 'Invalid block action.' ), 400 ); }
 		$post = get_post( $post_id );
 		if ( ! $post || 'page' !== $post->post_type || hash( 'sha256', $post->post_content ) !== $expected ) { wp_send_json_error( array( 'message' => 'The page changed. Reload it before using this action.' ), 409 ); }
-		$blocks = parse_blocks( $post->post_content );
+		$blocks = self::editor_blocks( parse_blocks( $post->post_content ) );
 		$indices = array_map( 'intval', explode( '/', $path ) );
 		$block = self::path_block( $blocks, $indices );
 		if ( ! $block ) { wp_send_json_error( array( 'message' => 'Block no longer exists.' ), 404 ); }
