@@ -32,6 +32,8 @@ $blocks = array(
 	block( 'core/spacer', array(), '<div style="height:100px;color:red" aria-hidden="true" class="wp-block-spacer"></div>' ),
 	block( 'core/cover', array( 'url' => 'https://example.test/image.jpg', 'minHeight' => 549, 'minHeightUnit' => 'px' ), '<div class="wp-block-cover" style="min-height:549px"><div class="wp-block-cover__image-background" style="background-position:50% 50%;background-image:url(https://example.test/image.jpg)"></div></div>' ),
 	block( 'core/cover', array( 'url' => 'https://example.test/image.jpg', 'minHeight' => 549, 'minHeightUnit' => 'px' ), '<div class="wp-block-cover" style="min-height:549px"><div class="wp-block-cover__image-background" style="background-position:50% 50%;background-image:url(https://example.test/image.jpg);opacity:.4"></div></div>' ),
+	block( 'core/spacer', array( 'height' => 'var:preset|spacing|50' ), '<div style="height:var(--wp--preset--spacing--50)" aria-hidden="true" class="wp-block-spacer"></div>' ),
+	block( 'core/spacer', array( 'height' => 'var:preset|spacing|50' ), '<div style="height:var(--wp--preset--spacing--50);opacity:.5" aria-hidden="true" class="wp-block-spacer"></div>' ),
 );
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
@@ -62,7 +64,7 @@ if ( $display->invoke( null, '0/0/4/0' ) !== '1/1/5/1' || $display->invoke( null
 	throw new Exception( 'Displayed paths must start at one.' );
 }
 $expected = array(
-	'inline' => array( '0', '3', '5', '8', '10', '12', '14' ),
+	'inline' => array( '0', '3', '5', '8', '10', '12', '14', '16' ),
 	'colours' => array( '0/0', '2' ),
 	'pixels' => array( '0/0' ),
 );
@@ -71,12 +73,13 @@ foreach ( $expected as $type => $paths ) {
 	$details = array();
 	$count = 0;
 	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path, $name, $detail ) use ( &$actual, &$details ) { $actual[] = $path; $details[ $path ] = $detail; }, &$count ) );
-	if ( $actual !== $paths || $count !== 16 ) {
+	if ( $actual !== $paths || $count !== 18 ) {
 		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ", count $count\n" );
 		exit( 1 );
 	}
 	if ( 'inline' === $type && ( $details['10'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Only unmatched Image CSS should be reported.' ); }
 	if ( 'inline' === $type && ( $details['12'] ?? '' ) !== 'color:red' ) { throw new Exception( 'Spacer default height should be excluded.' ); }
 	if ( 'inline' === $type && ( $details['14'] ?? '' ) !== 'opacity:.4' ) { throw new Exception( 'Cover image and default position should be excluded.' ); }
+	if ( 'inline' === $type && ( $details['16'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'The Spacer preset height should be treated as a native value, including in mixed styles.' ); }
 }
 echo "Scanner paths, native-style exclusion, and Additional CSS triggers passed.\n";

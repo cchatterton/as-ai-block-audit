@@ -281,6 +281,10 @@ final class ASABA_Audit {
 
 	private static function normalized_value( string $value ): string {
 		$value = trim( str_replace( array( '\\:', '\\/' ), array( ':', '/' ), $value ) );
+		if ( preg_match( '/^var:preset\|([a-z][a-z0-9-]*)\|([a-z0-9_-]+)$/i', $value, $preset ) ) {
+			$slug = function_exists( '_wp_to_kebab_case' ) ? _wp_to_kebab_case( $preset[2] ) : strtolower( preg_replace( '/([a-z0-9])([A-Z])/', '$1-$2', $preset[2] ) );
+			$value = 'var(--wp--preset--' . strtolower( $preset[1] ) . '--' . $slug . ')';
+		}
 		if ( preg_match( '/^url\(\s*(["\']?)(.*?)\1\s*\)$/is', $value, $url ) ) { $value = $url[2]; }
 		return preg_replace( '/\s+/', '', strtolower( $value ) );
 	}
