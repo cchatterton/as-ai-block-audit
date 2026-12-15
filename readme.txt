@@ -3,7 +3,7 @@ Contributors: alphasys
 Tags: blocks, audit, css, editor
 Requires at least: 6.8
 Requires PHP: 7.4
-Stable tag: 0.1.4
+Stable tag: 0.1.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -24,6 +24,10 @@ Each scan persists in WordPress options and Cron, so it can continue after leavi
 Install and activate the plugin ZIP in WordPress. The AlphaSys Update Controller is optional for operation and provides updates from the AlphaSys collection.
 
 == Changelog ==
+
+= 0.1.5 =
+* Include registered block defaults when comparing HTML inline CSS to block settings, including the Spacer default height.
+* Match CSS url() values to saved block URLs and exclude Cover's default centered position when its background image matches.
 
 = 0.1.4 =
 * Show block paths as positions starting at 1 while retaining internal paths for editor links.

@@ -3,6 +3,13 @@
 define( 'ABSPATH', __DIR__ . '/' );
 require dirname( __DIR__ ) . '/includes/class-asaba-audit.php';
 
+class WP_Block_Type_Registry {
+	public static function get_instance() { return new self(); }
+	public function get_registered( $name ) {
+		return 'core/spacer' === $name ? (object) array( 'attributes' => array( 'height' => array( 'type' => 'string', 'default' => '100px' ) ) ) : null;
+	}
+}
+
 function block( string $name, array $attrs, string $html, array $children = array() ): array {
 	return array( 'blockName' => $name, 'attrs' => $attrs, 'innerContent' => array( $html ), 'innerBlocks' => $children );
 }
@@ -21,6 +28,10 @@ $blocks = array(
 	block( 'core/column', array( 'width' => '35%' ), '<div class="wp-block-column" style="flex-basis:35%;color:#abc">Mixed column</div>' ),
 	block( 'core/image', array( 'id' => 3040, 'aspectRatio' => '4/3', 'scale' => 'cover' ), '<figure class="wp-block-image"><img src="image.jpg" style="aspect-ratio:4/3;object-fit:cover"/></figure>' ),
 	block( 'core/image', array( 'id' => 3040, 'aspectRatio' => '4/3', 'scale' => 'cover' ), '<figure class="wp-block-image"><img src="image.jpg" style="aspect-ratio:4/3;object-fit:cover;opacity:.5"/></figure>' ),
+	block( 'core/spacer', array(), '<div style="height:100px" aria-hidden="true" class="wp-block-spacer"></div>' ),
+	block( 'core/spacer', array(), '<div style="height:100px;color:red" aria-hidden="true" class="wp-block-spacer"></div>' ),
+	block( 'core/cover', array( 'url' => 'https://example.test/image.jpg', 'minHeight' => 549, 'minHeightUnit' => 'px' ), '<div class="wp-block-cover" style="min-height:549px"><div class="wp-block-cover__image-background" style="background-position:50% 50%;background-image:url(https://example.test/image.jpg)"></div></div>' ),
+	block( 'core/cover', array( 'url' => 'https://example.test/image.jpg', 'minHeight' => 549, 'minHeightUnit' => 'px' ), '<div class="wp-block-cover" style="min-height:549px"><div class="wp-block-cover__image-background" style="background-position:50% 50%;background-image:url(https://example.test/image.jpg);opacity:.4"></div></div>' ),
 );
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
@@ -29,7 +40,7 @@ if ( $display->invoke( null, '0/0/4/0' ) !== '1/1/5/1' || $display->invoke( null
 	throw new Exception( 'Displayed paths must start at one.' );
 }
 $expected = array(
-	'inline' => array( '0', '3', '5', '8', '10' ),
+	'inline' => array( '0', '3', '5', '8', '10', '12', '14' ),
 	'colours' => array( '0/0', '2' ),
 	'pixels' => array( '0/0' ),
 );
@@ -38,10 +49,12 @@ foreach ( $expected as $type => $paths ) {
 	$details = array();
 	$count = 0;
 	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path, $name, $detail ) use ( &$actual, &$details ) { $actual[] = $path; $details[ $path ] = $detail; }, &$count ) );
-	if ( $actual !== $paths || $count !== 12 ) {
+	if ( $actual !== $paths || $count !== 16 ) {
 		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ", count $count\n" );
 		exit( 1 );
 	}
 	if ( 'inline' === $type && ( $details['10'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'Only unmatched Image CSS should be reported.' ); }
+	if ( 'inline' === $type && ( $details['12'] ?? '' ) !== 'color:red' ) { throw new Exception( 'Spacer default height should be excluded.' ); }
+	if ( 'inline' === $type && ( $details['14'] ?? '' ) !== 'opacity:.4' ) { throw new Exception( 'Cover image and default position should be excluded.' ); }
 }
 echo "Scanner paths, native-style exclusion, and Additional CSS triggers passed.\n";

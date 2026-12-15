@@ -3,6 +3,13 @@ define( 'ABSPATH', __DIR__ . '/' );
 define( 'ASABA_FILE', __FILE__ );
 require dirname( __DIR__ ) . '/includes/class-asaba-audit.php';
 
+class WP_Block_Type_Registry {
+	public static function get_instance() { return new self(); }
+	public function get_registered( $name ) {
+		return 'core/spacer' === $name ? (object) array( 'attributes' => array( 'height' => array( 'type' => 'string', 'default' => '100px' ) ) ) : null;
+	}
+}
+
 class Result extends Exception { public $data; public $status; public function __construct( $data, $status ) { $this->data = $data; $this->status = $status; } }
 function current_user_can() { return true; }
 function check_ajax_referer() { return true; }
@@ -63,5 +70,11 @@ $mixed = $column;
 $mixed['innerContent'] = array( '<div class="wp-block-column" style="flex-basis:35%;color:#abc">Column</div>' );
 $result = run_action( 'copy', $mixed );
 if ( $result->status !== 409 ) { throw new Exception( 'Mixed native and authored declarations must not be copied together.' ); }
+
+$spacer = $block;
+$spacer['blockName'] = 'core/spacer';
+$spacer['innerContent'] = array( '<div class="wp-block-spacer" style="height:100px"></div>' );
+$result = run_action( 'copy', $spacer );
+if ( $result->status !== 409 ) { throw new Exception( 'Default Spacer height must not be copied.' ); }
 
 echo "Copy, delete, nested-scope, and native-control checks passed.\n";

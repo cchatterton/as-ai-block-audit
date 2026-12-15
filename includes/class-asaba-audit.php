@@ -259,7 +259,24 @@ final class ASABA_Audit {
 	}
 
 	private static function normalized_value( string $value ): string {
-		return preg_replace( '/\s+/', '', strtolower( trim( $value ) ) );
+		$value = trim( str_replace( array( '\\:', '\\/' ), array( ':', '/' ), $value ) );
+		if ( preg_match( '/^url\(\s*(["\']?)(.*?)\1\s*\)$/is', $value, $url ) ) { $value = $url[2]; }
+		return preg_replace( '/\s+/', '', strtolower( $value ) );
+	}
+
+	private static function saved_attributes( array $block ): array {
+		$attributes = $block['attrs'] ?? array();
+		if ( class_exists( 'WP_Block_Type_Registry' ) && ! empty( $block['blockName'] ) ) {
+			$type = WP_Block_Type_Registry::get_instance()->get_registered( $block['blockName'] );
+			if ( $type && is_array( $type->attributes ) ) {
+				foreach ( $type->attributes as $name => $definition ) {
+					if ( ! array_key_exists( $name, $attributes ) && is_array( $definition ) && array_key_exists( 'default', $definition ) ) {
+						$attributes[ $name ] = $definition['default'];
+					}
+				}
+			}
+		}
+		return $attributes;
 	}
 
 	private static function attribute_values( array $attributes ): array {
@@ -281,18 +298,22 @@ final class ASABA_Audit {
 	}
 
 	private static function block_inline_styles( array $block ): array {
-		$native_values = self::attribute_values( $block['attrs'] ?? array() );
+		$native_values = self::attribute_values( self::saved_attributes( $block ) );
 		$unmatched_styles = array();
 		foreach ( self::inline_styles( self::own_html( $block ) ) as $style ) {
 			$unmatched = array();
 			$matched = false;
+			$cover_background = 'core/cover' === ( $block['blockName'] ?? '' )
+				&& preg_match( '/(?:^|;)\s*background-image\s*:\s*(url\([^)]*\))/i', $style, $background )
+				&& isset( $native_values[ self::normalized_value( $background[1] ) ] );
 			foreach ( explode( ';', $style ) as $declaration ) {
 				if ( false === strpos( $declaration, ':' ) ) {
 					if ( '' !== trim( $declaration ) ) { $unmatched[] = trim( $declaration ); }
 					continue;
 				}
-				list( , $value ) = explode( ':', $declaration, 2 );
-				if ( isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
+				list( $property, $value ) = explode( ':', $declaration, 2 );
+				$native_default_position = $cover_background && 'background-position' === strtolower( trim( $property ) ) && '50%50%' === self::normalized_value( $value );
+				if ( $native_default_position || isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
 				else { $unmatched[] = trim( $declaration ); }
 			}
 			if ( $unmatched ) { $unmatched_styles[] = $matched ? implode( ';', $unmatched ) : $style; }
