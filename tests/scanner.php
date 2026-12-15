@@ -39,6 +39,9 @@ $blocks = array(
 	block( 'core/image', array( 'width' => '100%' ), '<figure class="wp-block-image" style="height:auto"><img src="image.jpg" style="width:100%;height:auto"/></figure>' ),
 	block( 'core/group', array( 'style' => array( 'spacing' => array( 'padding' => array( 'top' => 'var:preset|spacing|30', 'bottom' => 'var:preset|spacing|30' ) ) ) ), '<div class="wp-block-group" style="padding-top:var(--wp--preset--spacing--30);padding-bottom:var(--wp--preset--spacing--30)"></div>' ),
 	block( 'core/group', array( 'style' => array( 'spacing' => array( 'padding' => array( 'top' => 'var:preset|spacing|30', 'bottom' => 'var:preset|spacing|30' ) ) ) ), '<div class="wp-block-group" style="padding-top:var(--wp--preset--spacing--30);padding-bottom:var(--wp--preset--spacing--30);border:1px solid red"></div>' ),
+	block( 'core/paragraph', array( 'fontSize' => 'small' ), '<p><span class="wp-rich-text-font-awesome-icon wp-font-awesome-icon"><svg data-icon="arrow-right" class="svg-inline--fa fa-arrow-right" style="font-size:1em"><path/></svg></span></p>' ),
+	block( 'core/paragraph', array(), '<p><span class="wp-rich-text-font-awesome-icon wp-font-awesome-icon"><svg style="font-size:1em;stroke:red" class="svg-inline--fa fa-arrow-right" data-icon="arrow-right"><path/></svg></span></p>' ),
+	block( 'core/paragraph', array(), '<p><svg style="font-size:1em"><path/></svg></p>' ),
 );
 
 $method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
@@ -69,7 +72,7 @@ if ( $display->invoke( null, '0/0/4/0' ) !== '1/1/5/1' || $display->invoke( null
 	throw new Exception( 'Displayed paths must start at one.' );
 }
 $expected = array(
-	'inline' => array( '0', '3', '5', '8', '10', '12', '14', '16', '18', '19', '21' ),
+	'inline' => array( '0', '3', '5', '8', '10', '12', '14', '16', '18', '19', '21', '23', '24' ),
 	'colours' => array( '0/0', '2' ),
 	'pixels' => array( '0/0' ),
 );
@@ -78,7 +81,7 @@ foreach ( $expected as $type => $paths ) {
 	$details = array();
 	$count = 0;
 	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path, $name, $detail ) use ( &$actual, &$details ) { $actual[] = $path; $details[ $path ] = $detail; }, &$count ) );
-	if ( $actual !== $paths || $count !== 23 ) {
+	if ( $actual !== $paths || $count !== 26 ) {
 		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ', details ' . json_encode( $details ) . ", count $count\n" );
 		exit( 1 );
 	}
@@ -89,5 +92,7 @@ foreach ( $expected as $type => $paths ) {
 	if ( 'inline' === $type && ( $details['18'] ?? '' ) !== 'opacity:.5' ) { throw new Exception( 'WordPress Image height:auto should be excluded without hiding custom image CSS.' ); }
 	if ( 'inline' === $type && ( $details['19'] ?? '' ) !== 'height:auto' ) { throw new Exception( 'Only the Image element gets the native height:auto exception.' ); }
 	if ( 'inline' === $type && ( $details['21'] ?? '' ) !== 'border:1px solid red' ) { throw new Exception( 'Native Group preset padding must be excluded without hiding custom CSS.' ); }
+	if ( 'inline' === $type && ( $details['23'] ?? '' ) !== 'stroke:red' ) { throw new Exception( 'Font Awesome SVG sizing must be excluded without hiding custom icon CSS.' ); }
+	if ( 'inline' === $type && ( $details['24'] ?? '' ) !== 'font-size:1em' ) { throw new Exception( 'Other SVG inline styles must remain visible.' ); }
 }
 echo "Scanner paths, native-style exclusion, and Additional CSS triggers passed.\n";

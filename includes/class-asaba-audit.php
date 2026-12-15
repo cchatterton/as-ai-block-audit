@@ -270,10 +270,11 @@ final class ASABA_Audit {
 
 	private static function inline_style_entries( string $html ): array {
 		$entries = array();
-		if ( preg_match_all( '/<([a-z][\w:-]*)\b[^>]*\sstyle\s*=\s*(["\'])(.*?)\2/is', $html, $matches, PREG_SET_ORDER ) ) {
+		if ( preg_match_all( '/<([a-z][\w:-]*)\b[^>]*>/is', $html, $matches, PREG_SET_ORDER ) ) {
 			foreach ( $matches as $match ) {
-				$style = trim( html_entity_decode( $match[3], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
-				if ( '' !== $style ) { $entries[] = array( 'tag' => strtolower( $match[1] ), 'style' => $style ); }
+				if ( ! preg_match( '/\sstyle\s*=\s*(["\'])(.*?)\1/is', $match[0], $attribute ) ) { continue; }
+				$style = trim( html_entity_decode( $attribute[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+				if ( '' !== $style ) { $entries[] = array( 'tag' => strtolower( $match[1] ), 'htmlTag' => $match[0], 'style' => $style ); }
 			}
 		}
 		return $entries;
@@ -349,7 +350,12 @@ final class ASABA_Audit {
 					&& 'auto' === self::normalized_value( $value )
 					&& array_key_exists( 'width', $block['attrs'] ?? array() )
 					&& ( ! isset( $block['attrs']['height'] ) || 'auto' === $block['attrs']['height'] );
-				if ( $native_default_position || $image_height_auto || isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
+				$font_awesome_icon_size = 'svg' === $entry['tag']
+					&& 'font-size' === strtolower( trim( $property ) )
+					&& '1em' === self::normalized_value( $value )
+					&& preg_match( '/\bdata-icon\s*=/', $entry['htmlTag'] )
+					&& preg_match( '/\bclass\s*=\s*(["\'])[^"\']*\bsvg-inline--fa\b[^"\']*\1/i', $entry['htmlTag'] );
+				if ( $native_default_position || $image_height_auto || $font_awesome_icon_size || isset( $native_values[ self::normalized_value( $value ) ] ) ) { $matched = true; }
 				else { $unmatched[] = trim( $declaration ); }
 			}
 			if ( $unmatched ) { $unmatched_styles[] = $matched ? implode( ';', $unmatched ) : $style; }
