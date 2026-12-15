@@ -3,7 +3,7 @@ Contributors: alphasys
 Tags: blocks, audit, css, editor
 Requires at least: 6.8
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -24,6 +24,10 @@ Each scan persists in WordPress options and Cron, so it can continue after leavi
 Install and activate the plugin ZIP in WordPress. The AlphaSys Update Controller is optional for operation and provides updates from the AlphaSys collection.
 
 == Changelog ==
+
+= 0.1.1 =
+* Detect child inline CSS even when the parent block uses native style controls.
+* Smooth the scan progress indicator while respecting reduced motion settings.
 
 = 0.1.0 =
 * Initial three reports, background scans, block links, and Inline Style actions.
