@@ -3,7 +3,7 @@ Contributors: alphasys
 Tags: blocks, audit, css, editor
 Requires at least: 6.8
 Requires PHP: 7.4
-Stable tag: 0.1.5
+Stable tag: 0.1.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -13,7 +13,7 @@ Find inline styles, hard-coded colours and pixel values in WordPress page blocks
 
 AI Block Audit has three reports: Inline CSS, Colours, and Pixels. Each report scans pages in the background and records the page, nested block path, and detected value. Results link to the block in the editor.
 
-The Inline CSS report examines HTML style attributes in saved block markup and removes declarations whose values match the same block's saved attributes. The Inline Style inspector panel can move a fully unmatched outer HTML style attribute to its Advanced > Additional CSS field or delete it. The action saves a WordPress revision and reloads the editor. A style that mixes matching and unmatched declarations, or is on a child HTML element, must be edited manually to preserve its native settings and scope.
+The Inline CSS report examines HTML style attributes in saved block markup and removes declarations whose values match the same block's saved attributes. The Inline Style inspector panel can copy a fully unmatched outer HTML style attribute to its Advanced > Additional CSS field while keeping the original inline style. Delete is a separate action. Both actions run through the block editor and require the user to review and save the page; PHP does not write post content directly. A style that mixes matching and unmatched declarations, or is on a child HTML element, must be edited manually to preserve its native settings and scope.
 
 Colours and Pixels identify literal values in per-block Additional CSS. Fixes are manual. The two reports exclude a block while it still has an inline style, so it enters them after its inline style is moved.
 
@@ -24,6 +24,11 @@ Each scan persists in WordPress options and Cron, so it can continue after leavi
 Install and activate the plugin ZIP in WordPress. The AlphaSys Update Controller is optional for operation and provides updates from the AlphaSys collection.
 
 == Changelog ==
+
+= 0.1.6 =
+* Copy adds CSS in the editor without deleting the inline style.
+* Delete previews and validates the resulting block before changing editor state.
+* Remove direct post-content writes from Inline Style actions.
 
 = 0.1.5 =
 * Include registered block defaults when comparing HTML inline CSS to block settings, including the Spacer default height.

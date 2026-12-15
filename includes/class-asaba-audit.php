@@ -360,19 +360,14 @@ final class ASABA_Audit {
 		return $indices ? self::path_block( $blocks[ $index ]['innerBlocks'], $indices ) : $blocks[ $index ];
 	}
 
-	private static function replace_block( array &$blocks, array $indices, array $replacement ): void {
-		$index = array_shift( $indices );
-		if ( $indices ) { self::replace_block( $blocks[ $index ]['innerBlocks'], $indices, $replacement ); }
-		else { $blocks[ $index ] = $replacement; }
-	}
-
 	public static function inline_action(): void {
 		if ( ! self::can_manage() || ! check_ajax_referer( 'asaba_editor', 'nonce', false ) ) { wp_send_json_error( array( 'message' => 'Not authorised.' ), 403 ); }
 		$post_id = isset( $_POST['post_id'] ) ? absint( $_POST['post_id'] ) : 0;
 		$path = isset( $_POST['path'] ) ? sanitize_text_field( wp_unslash( $_POST['path'] ) ) : '';
 		$mode = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '';
 		$expected = isset( $_POST['content_hash'] ) ? sanitize_text_field( wp_unslash( $_POST['content_hash'] ) ) : '';
-		if ( ! $post_id || ! current_user_can( 'edit_post', $post_id ) || ! in_array( $mode, array( 'copy', 'delete' ), true ) || ! preg_match( '/^\d+(?:\/\d+)*$/', $path ) ) { wp_send_json_error( array( 'message' => 'Invalid block action.' ), 400 ); }
+		if ( 'copy' === $mode ) { wp_send_json_error( array( 'message' => 'Reload the editor. Copy now uses the native block editor and does not delete inline style.' ), 409 ); }
+		if ( ! $post_id || ! current_user_can( 'edit_post', $post_id ) || 'delete' !== $mode || ! preg_match( '/^\d+(?:\/\d+)*$/', $path ) ) { wp_send_json_error( array( 'message' => 'Invalid block action.' ), 400 ); }
 		$post = get_post( $post_id );
 		if ( ! $post || 'page' !== $post->post_type || hash( 'sha256', $post->post_content ) !== $expected ) { wp_send_json_error( array( 'message' => 'The page changed. Reload it before using this action.' ), 409 ); }
 		$blocks = parse_blocks( $post->post_content );
@@ -383,36 +378,18 @@ final class ASABA_Audit {
 		if ( ! $styles ) { wp_send_json_error( array( 'message' => 'No inline style remains on this block.' ), 409 ); }
 		if ( count( $styles ) !== 1 ) { wp_send_json_error( array( 'message' => 'This block has multiple styled elements. Edit this block manually so each element keeps its own CSS.' ), 409 ); }
 		if ( $styles !== self::inline_styles( self::own_html( $block ) ) ) { wp_send_json_error( array( 'message' => 'This HTML style also contains a native block setting. Edit the unmatched CSS manually to preserve that setting.' ), 409 ); }
-		$css = trim( $styles[0] );
 		$changed = false;
 		foreach ( $block['innerContent'] as &$part ) {
 			if ( ! is_string( $part ) || ! preg_match( '/^\s*<[^>]+>/s', $part, $root ) || ! preg_match( '/\sstyle\s*=\s*(["\']).*?\1/is', $root[0] ) ) { continue; }
-			$part = preg_replace_callback( '/^([\s]*<[^>]+>)/s', static function ( $match ) use ( $mode ) {
-				$tag = preg_replace( '/\sstyle\s*=\s*(["\']).*?\1/is', '', $match[1], 1 );
-				if ( 'copy' === $mode ) {
-					if ( preg_match( '/\bclass=(["\'])(.*?)\1/is', $tag ) ) {
-						$tag = preg_replace_callback( '/\bclass=(["\'])(.*?)\1/is', static function ( $class ) {
-							$names = preg_split( '/\s+/', trim( $class[2] ) );
-							if ( ! in_array( 'has-custom-css', $names, true ) ) { $names[] = 'has-custom-css'; }
-							return 'class=' . $class[1] . implode( ' ', $names ) . $class[1];
-						}, $tag, 1 );
-					} else { $tag = preg_replace( '/>$/', ' class="has-custom-css">', $tag, 1 ); }
-				}
-				return $tag;
+			$part = preg_replace_callback( '/^([\s]*<[^>]+>)/s', static function ( $match ) {
+				return preg_replace( '/\sstyle\s*=\s*(["\']).*?\1/is', '', $match[1], 1 );
 			}, $part, 1 );
 			$changed = true;
 			break;
 		}
 		unset( $part );
 		if ( ! $changed ) { wp_send_json_error( array( 'message' => 'The inline style is inside this block, not on its outer element. Edit it manually to preserve its scope.' ), 409 ); }
-		if ( 'copy' === $mode ) {
-			$old_css = $block['attrs']['style']['css'] ?? '';
-			$block['attrs']['style']['css'] = trim( $old_css . "\n" . $css );
-		}
 		$block['innerHTML'] = implode( '', array_filter( $block['innerContent'], 'is_string' ) );
-		self::replace_block( $blocks, $indices, $block );
-		$result = wp_update_post( array( 'ID' => $post_id, 'post_content' => wp_slash( serialize_blocks( $blocks ) ) ), true );
-		if ( is_wp_error( $result ) ) { wp_send_json_error( array( 'message' => $result->get_error_message() ), 500 ); }
-		wp_send_json_success( array( 'message' => 'Block updated. Reloading editor.' ) );
+		wp_send_json_success( array( 'blockContent' => serialize_blocks( array( $block ) ) ) );
 	}
 }
