@@ -1,0 +1,33 @@
+<?php
+// Focused scanner checks without a WordPress installation.
+define( 'ABSPATH', __DIR__ . '/' );
+require dirname( __DIR__ ) . '/includes/class-asaba-audit.php';
+
+function block( string $name, array $attrs, string $html, array $children = array() ): array {
+	return array( 'blockName' => $name, 'attrs' => $attrs, 'innerContent' => array( $html ), 'innerBlocks' => $children );
+}
+
+$blocks = array(
+	block( 'core/group', array(), '<div style="color:#123456">Parent</div>', array(
+		block( 'core/paragraph', array( 'style' => array( 'css' => 'color: #ffffff; margin: 8px;' ) ), '<p>Child</p>' ),
+	) ),
+	block( 'core/paragraph', array( 'style' => array( 'color' => array( 'text' => '#222222' ) ) ), '<p style="color:#222222">Native</p>' ),
+	block( 'core/paragraph', array( 'style' => array( 'css' => 'color: blue; padding: 1rem;' ) ), '<p>Named</p>' ),
+);
+
+$method = new ReflectionMethod( ASABA_Audit::class, 'walk' );
+$expected = array(
+	'inline' => array( '0' ),
+	'colours' => array( '0/0', '2' ),
+	'pixels' => array( '0/0' ),
+);
+foreach ( $expected as $type => $paths ) {
+	$actual = array();
+	$count = 0;
+	$method->invokeArgs( null, array( $blocks, '', $type, static function ( $path ) use ( &$actual ) { $actual[] = $path; }, &$count ) );
+	if ( $actual !== $paths || $count !== 4 ) {
+		fwrite( STDERR, "$type: expected " . json_encode( $paths ) . ', got ' . json_encode( $actual ) . ", count $count\n" );
+		exit( 1 );
+	}
+}
+echo "Scanner paths, native-style exclusion, and Additional CSS triggers passed.\n";

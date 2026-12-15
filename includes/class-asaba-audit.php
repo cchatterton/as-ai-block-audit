@@ -1,0 +1,348 @@
+<?php
+defined( 'ABSPATH' ) || exit;
+
+final class ASABA_Audit {
+	private const TYPES = array( 'inline', 'colours', 'pixels' );
+	private const JOB_PREFIX = 'asaba_job_';
+	private const ACTIVE_PREFIX = 'asaba_active_';
+
+	public static function init(): void {
+		register_activation_hook( ASABA_FILE, array( __CLASS__, 'activate' ) );
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'admin_assets' ) );
+		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'editor_assets' ) );
+		add_action( 'wp_ajax_asaba_start', array( __CLASS__, 'start' ) );
+		add_action( 'wp_ajax_asaba_status', array( __CLASS__, 'status' ) );
+		add_action( 'wp_ajax_asaba_inline_action', array( __CLASS__, 'inline_action' ) );
+		add_action( 'asaba_scan_batch', array( __CLASS__, 'scan_batch' ), 10, 2 );
+	}
+
+	private static function table(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'asaba_findings';
+	}
+
+	public static function activate(): void {
+		global $wpdb;
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		$table = self::table();
+		$charset = $wpdb->get_charset_collate();
+		dbDelta( "CREATE TABLE $table (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			report varchar(16) NOT NULL,
+			run_id varchar(40) NOT NULL,
+			post_id bigint(20) unsigned NOT NULL,
+			block_path varchar(255) NOT NULL,
+			block_name varchar(190) NOT NULL,
+			detail text NOT NULL,
+			PRIMARY KEY  (id),
+			KEY report_run (report,run_id),
+			KEY post_path (post_id,block_path)
+		) $charset;" );
+	}
+
+	private static function allowed_type( $type ): bool {
+		return in_array( $type, self::TYPES, true );
+	}
+
+	private static function can_manage(): bool {
+		return current_user_can( 'edit_pages' );
+	}
+
+	public static function menu(): void {
+		add_menu_page( 'AI Block Audit', 'AI Block Audit', 'edit_pages', 'asaba-inline', array( __CLASS__, 'page' ), 'dashicons-search', 58 );
+		add_submenu_page( 'asaba-inline', 'Inline CSS', 'Inline CSS', 'edit_pages', 'asaba-inline', array( __CLASS__, 'page' ) );
+		add_submenu_page( 'asaba-inline', 'Colours', 'Colours', 'edit_pages', 'asaba-colours', array( __CLASS__, 'page' ) );
+		add_submenu_page( 'asaba-inline', 'Pixels', 'Pixels', 'edit_pages', 'asaba-pixels', array( __CLASS__, 'page' ) );
+	}
+
+	public static function admin_assets( $hook ): void {
+		if ( false === strpos( $hook, 'asaba-' ) ) {
+			return;
+		}
+		wp_enqueue_style( 'asaba-admin', plugins_url( 'assets/admin.css', ASABA_FILE ), array(), ASABA_VERSION );
+		wp_enqueue_script( 'asaba-admin', plugins_url( 'assets/admin.js', ASABA_FILE ), array(), ASABA_VERSION, true );
+		wp_add_inline_script( 'asaba-admin', 'window.asabaAdmin=' . wp_json_encode( array(
+			'ajax' => admin_url( 'admin-ajax.php' ),
+			'nonce' => wp_create_nonce( 'asaba_scan' ),
+		) ) . ';', 'before' );
+	}
+
+	public static function editor_assets(): void {
+		if ( ! self::can_manage() ) {
+			return;
+		}
+		$post_id = isset( $_GET['post'] ) ? absint( $_GET['post'] ) : 0;
+		$post = $post_id ? get_post( $post_id ) : null;
+		if ( ! $post || 'page' !== $post->post_type ) { return; }
+		$map = array();
+		$count = 0;
+		self::walk( parse_blocks( $post->post_content ), '', 'inline', static function ( $path, $name, $detail ) use ( &$map ) { $map[ $path ] = $detail; }, $count );
+		wp_enqueue_script( 'asaba-editor', plugins_url( 'assets/editor.js', ASABA_FILE ), array( 'wp-element', 'wp-hooks', 'wp-compose', 'wp-block-editor', 'wp-blocks', 'wp-components', 'wp-data', 'wp-notices' ), ASABA_VERSION, true );
+		wp_enqueue_style( 'asaba-editor', plugins_url( 'assets/editor.css', ASABA_FILE ), array(), ASABA_VERSION );
+		wp_add_inline_script( 'asaba-editor', 'window.asabaEditor=' . wp_json_encode( array(
+			'ajax' => admin_url( 'admin-ajax.php' ),
+			'nonce' => wp_create_nonce( 'asaba_editor' ),
+			'postId' => $post_id,
+			'contentHash' => hash( 'sha256', $post->post_content ),
+			'inlineMap' => $map,
+		) ) . ';', 'before' );
+	}
+
+	private static function type_from_page(): string {
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$type = str_replace( 'asaba-', '', $page );
+		return self::allowed_type( $type ) ? $type : 'inline';
+	}
+
+	public static function page(): void {
+		if ( ! self::can_manage() ) {
+			wp_die( esc_html__( 'You cannot view this report.', 'as-ai-block-audit' ) );
+		}
+		$type = self::type_from_page();
+		$labels = array( 'inline' => 'Inline CSS', 'colours' => 'Colours', 'pixels' => 'Pixels' );
+		$descriptions = array(
+			'inline' => 'HTML style attributes in page blocks. Open a result to move its declarations to Additional CSS or remove them.',
+			'colours' => 'Literal colour values in block Additional CSS. Review these against your palette manually.',
+			'pixels' => 'Pixel values in block Additional CSS. Review these against your spacing and type scale manually.',
+		);
+		$job = get_option( self::JOB_PREFIX . $type );
+		$active = get_option( self::ACTIVE_PREFIX . $type );
+		global $wpdb;
+		$table = self::table();
+		$paged = max( 1, isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 1 );
+		$per_page = 100;
+		$rows = $active ? $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $table WHERE report=%s AND run_id=%s ORDER BY post_id,block_path LIMIT %d OFFSET %d", $type, $active, $per_page, ( $paged - 1 ) * $per_page ) ) : array();
+		$count = $active ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $table WHERE report=%s AND run_id=%s", $type, $active ) ) : 0;
+		?>
+		<div class="wrap asaba-wrap" data-report="<?php echo esc_attr( $type ); ?>">
+			<h1>AI Block Audit</h1>
+			<nav class="nav-tab-wrapper" aria-label="Audit reports">
+				<?php foreach ( $labels as $key => $label ) : ?>
+					<a class="nav-tab <?php echo $key === $type ? 'nav-tab-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=asaba-' . $key ) ); ?>"><?php echo esc_html( $label ); ?></a>
+				<?php endforeach; ?>
+			</nav>
+			<div class="asaba-header"><div><h2><?php echo esc_html( $labels[ $type ] ); ?></h2><p><?php echo esc_html( $descriptions[ $type ] ); ?></p></div><button type="button" class="button button-primary" id="asaba-scan">Scan now</button></div>
+			<div id="asaba-progress" class="asaba-progress" role="status" aria-live="polite" <?php echo is_array( $job ) && 'running' === ( $job['status'] ?? '' ) ? '' : 'hidden'; ?>><div class="asaba-progress-top"><strong id="asaba-progress-label">Scanning pages…</strong><span id="asaba-progress-count"></span></div><progress id="asaba-progress-bar" max="100" value="0"></progress></div>
+			<div id="asaba-message" role="status" aria-live="polite"></div>
+			<h2>Last completed scan</h2>
+			<?php if ( ! $active ) : ?><p>Run a scan to find affected blocks.</p><?php else : ?>
+				<p><?php echo esc_html( sprintf( '%d affected blocks.', $count ) ); ?></p>
+				<div class="asaba-table-scroll"><table class="widefat striped"><thead><tr><th scope="col">Page</th><th scope="col">Block path</th><th scope="col">Found</th><th scope="col">Edit</th></tr></thead><tbody>
+				<?php foreach ( $rows as $row ) :
+					$post = get_post( $row->post_id );
+					if ( ! $post || ! current_user_can( 'edit_post', $post->ID ) ) { continue; }
+					$url = add_query_arg( array( 'asaba_path' => $row->block_path ), get_edit_post_link( $post->ID, 'raw' ) );
+					?><tr><td><a href="<?php echo esc_url( get_permalink( $post ) ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( get_the_title( $post ) ?: '(untitled)' ); ?><span class="screen-reader-text"> (opens in new tab)</span></a></td><td><code><?php echo esc_html( $row->block_path ); ?></code><br><?php echo esc_html( $row->block_name ); ?></td><td><code><?php echo esc_html( $row->detail ); ?></code></td><td><a class="button" href="<?php echo esc_url( $url ); ?>">Open block</a></td></tr>
+				<?php endforeach; ?>
+				</tbody></table></div>
+				<?php if ( $count > $per_page ) : ?><div class="tablenav"><div class="tablenav-pages"><?php echo wp_kses_post( paginate_links( array( 'base' => add_query_arg( 'paged', '%#%' ), 'format' => '', 'current' => $paged, 'total' => (int) ceil( $count / $per_page ), 'prev_text' => '‹ Previous', 'next_text' => 'Next ›' ) ) ); ?></div></div><?php endif; ?>
+			<?php endif; ?>
+		</div><?php
+	}
+
+	private static function ajax_guard(): void {
+		if ( ! self::can_manage() || ! check_ajax_referer( 'asaba_scan', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => 'You cannot run this scan.' ), 403 );
+		}
+	}
+
+	public static function start(): void {
+		self::ajax_guard();
+		$type = isset( $_POST['report'] ) ? sanitize_key( wp_unslash( $_POST['report'] ) ) : '';
+		if ( ! self::allowed_type( $type ) ) { wp_send_json_error( array( 'message' => 'Unknown report.' ), 400 ); }
+		$old = get_option( self::JOB_PREFIX . $type );
+		if ( is_array( $old ) && 'running' === ( $old['status'] ?? '' ) && time() - (int) ( $old['updated'] ?? 0 ) < 300 ) {
+			wp_send_json_success( $old );
+		}
+		global $wpdb;
+		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type='page' AND post_status NOT IN ('trash','auto-draft','inherit')" );
+		$job = array( 'run_id' => wp_generate_uuid4(), 'status' => 'running', 'cursor' => 0, 'total' => $total, 'checked' => 0, 'blocks' => 0, 'found' => 0, 'updated' => time(), 'error' => '' );
+		update_option( self::JOB_PREFIX . $type, $job, false );
+		self::schedule( $type, $job['run_id'] );
+		wp_send_json_success( $job );
+	}
+
+	private static function schedule( string $type, string $run_id ): void {
+		$scheduled = wp_schedule_single_event( time(), 'asaba_scan_batch', array( $type, $run_id ) );
+		if ( ! $scheduled ) {
+			$job = get_option( self::JOB_PREFIX . $type );
+			if ( is_array( $job ) && $job['run_id'] === $run_id ) {
+				$job['status'] = 'error';
+				$job['error'] = 'WordPress could not schedule the next scan batch.';
+				update_option( self::JOB_PREFIX . $type, $job, false );
+			}
+			return;
+		}
+		if ( function_exists( 'spawn_cron' ) ) { spawn_cron( time() ); }
+	}
+
+	public static function status(): void {
+		self::ajax_guard();
+		$type = isset( $_POST['report'] ) ? sanitize_key( wp_unslash( $_POST['report'] ) ) : '';
+		if ( ! self::allowed_type( $type ) ) { wp_send_json_error( array( 'message' => 'Unknown report.' ), 400 ); }
+		$job = get_option( self::JOB_PREFIX . $type, array( 'status' => 'idle' ) );
+		if ( is_array( $job ) && 'running' === ( $job['status'] ?? '' ) && time() - (int) ( $job['updated'] ?? 0 ) > 300 ) {
+			$job['status'] = 'error';
+			$job['error'] = 'The background scan stopped updating. Check WordPress Cron, then run it again.';
+			update_option( self::JOB_PREFIX . $type, $job, false );
+		}
+		wp_send_json_success( $job );
+	}
+
+	public static function scan_batch( string $type, string $run_id ): void {
+		if ( ! self::allowed_type( $type ) ) { return; }
+		$job = get_option( self::JOB_PREFIX . $type );
+		if ( ! is_array( $job ) || $job['run_id'] !== $run_id || 'running' !== $job['status'] ) { return; }
+		global $wpdb;
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE ID > %d AND post_type='page' AND post_status NOT IN ('trash','auto-draft','inherit') ORDER BY ID ASC LIMIT 20", $job['cursor'] ) );
+		if ( ! $ids ) {
+			self::complete( $type, $job );
+			return;
+		}
+		$table = self::table();
+		foreach ( $ids as $post_id ) {
+			$post = get_post( (int) $post_id );
+			$job['cursor'] = (int) $post_id;
+			++$job['checked'];
+			if ( ! $post ) { continue; }
+			self::walk( parse_blocks( $post->post_content ), '', $type, function ( $path, $name, $detail ) use ( $wpdb, $table, $type, $run_id, $post_id, &$job ) {
+				$wpdb->insert( $table, array( 'report' => $type, 'run_id' => $run_id, 'post_id' => (int) $post_id, 'block_path' => $path, 'block_name' => $name, 'detail' => $detail ), array( '%s', '%s', '%d', '%s', '%s', '%s' ) );
+				++$job['found'];
+			}, $job['blocks'] );
+		}
+		$job['updated'] = time();
+		update_option( self::JOB_PREFIX . $type, $job, false );
+		if ( count( $ids ) < 20 ) { self::complete( $type, $job ); }
+		else { self::schedule( $type, $run_id ); }
+	}
+
+	private static function complete( string $type, array $job ): void {
+		global $wpdb;
+		$previous = get_option( self::ACTIVE_PREFIX . $type );
+		update_option( self::ACTIVE_PREFIX . $type, $job['run_id'], false );
+		$job['status'] = 'complete';
+		$job['updated'] = time();
+		update_option( self::JOB_PREFIX . $type, $job, false );
+		if ( $previous && $previous !== $job['run_id'] ) {
+			$wpdb->delete( self::table(), array( 'report' => $type, 'run_id' => $previous ), array( '%s', '%s' ) );
+		}
+	}
+
+	private static function own_html( array $block ): string {
+		$parts = $block['innerContent'] ?? array();
+		return implode( '', array_filter( $parts, 'is_string' ) );
+	}
+
+	private static function has_native_style( array $block ): bool {
+		$style = $block['attrs']['style'] ?? array();
+		return is_array( $style ) && (bool) array_diff( array_keys( $style ), array( 'css' ) );
+	}
+
+	private static function inline_styles( string $html ): array {
+		$styles = array();
+		if ( preg_match_all( '/<[^>]+\sstyle\s*=\s*(["\'])(.*?)\1/is', $html, $matches ) ) {
+			foreach ( $matches[2] as $style ) {
+				$style = trim( html_entity_decode( $style, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+				if ( $style !== '' ) { $styles[] = $style; }
+			}
+		}
+		return $styles;
+	}
+
+	private static function hardcoded_colours( string $css ): array {
+		preg_match_all( '/(?<![\w-])(?:#[a-f0-9]{3,8}\b|rgba?\s*\([^)]*\)|hsla?\s*\([^)]*\))/i', $css, $matches );
+		$values = $matches[0];
+		preg_match_all( '/(?:^|[;{])\s*(?:[\w-]*color|background|fill|stroke)\s*:\s*([^;{}]+)/i', $css, $declarations );
+		foreach ( $declarations[1] as $value ) {
+			$value = trim( $value );
+			if ( preg_match( '/^[a-z]+$/i', $value ) && ! in_array( strtolower( $value ), array( 'inherit', 'initial', 'unset', 'revert', 'currentcolor', 'transparent', 'none' ), true ) ) { $values[] = $value; }
+		}
+		return array_values( array_unique( $values ) );
+	}
+
+	private static function pixels( string $css ): array {
+		preg_match_all( '/(?<![\w.-])-?(?:\d*\.)?\d+px\b/i', $css, $matches );
+		return array_values( array_unique( $matches[0] ) );
+	}
+
+	private static function walk( array $blocks, string $prefix, string $type, callable $found, int &$block_count ): void {
+		foreach ( $blocks as $index => $block ) {
+			$path = $prefix === '' ? (string) $index : $prefix . '/' . $index;
+			++$block_count;
+			$name = $block['blockName'] ?: 'core/freeform';
+			$inline = self::has_native_style( $block ) ? array() : self::inline_styles( self::own_html( $block ) );
+			$css = $block['attrs']['style']['css'] ?? '';
+			if ( 'inline' === $type && $inline ) {
+				$found( $path, $name, implode( ' | ', $inline ) );
+			} elseif ( 'inline' !== $type && ! $inline && is_string( $css ) ) {
+				$values = 'colours' === $type ? self::hardcoded_colours( $css ) : self::pixels( $css );
+				if ( $values ) { $found( $path, $name, implode( ', ', $values ) ); }
+			}
+			if ( ! empty( $block['innerBlocks'] ) ) { self::walk( $block['innerBlocks'], $path, $type, $found, $block_count ); }
+		}
+	}
+
+	private static function path_block( array &$blocks, array $indices ): ?array {
+		$index = array_shift( $indices );
+		if ( ! isset( $blocks[ $index ] ) ) { return null; }
+		return $indices ? self::path_block( $blocks[ $index ]['innerBlocks'], $indices ) : $blocks[ $index ];
+	}
+
+	private static function replace_block( array &$blocks, array $indices, array $replacement ): void {
+		$index = array_shift( $indices );
+		if ( $indices ) { self::replace_block( $blocks[ $index ]['innerBlocks'], $indices, $replacement ); }
+		else { $blocks[ $index ] = $replacement; }
+	}
+
+	public static function inline_action(): void {
+		if ( ! self::can_manage() || ! check_ajax_referer( 'asaba_editor', 'nonce', false ) ) { wp_send_json_error( array( 'message' => 'Not authorised.' ), 403 ); }
+		$post_id = isset( $_POST['post_id'] ) ? absint( $_POST['post_id'] ) : 0;
+		$path = isset( $_POST['path'] ) ? sanitize_text_field( wp_unslash( $_POST['path'] ) ) : '';
+		$mode = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '';
+		$expected = isset( $_POST['content_hash'] ) ? sanitize_text_field( wp_unslash( $_POST['content_hash'] ) ) : '';
+		if ( ! $post_id || ! current_user_can( 'edit_post', $post_id ) || ! in_array( $mode, array( 'copy', 'delete' ), true ) || ! preg_match( '/^\d+(?:\/\d+)*$/', $path ) ) { wp_send_json_error( array( 'message' => 'Invalid block action.' ), 400 ); }
+		$post = get_post( $post_id );
+		if ( ! $post || 'page' !== $post->post_type || hash( 'sha256', $post->post_content ) !== $expected ) { wp_send_json_error( array( 'message' => 'The page changed. Reload it before using this action.' ), 409 ); }
+		$blocks = parse_blocks( $post->post_content );
+		$indices = array_map( 'intval', explode( '/', $path ) );
+		$block = self::path_block( $blocks, $indices );
+		if ( ! $block ) { wp_send_json_error( array( 'message' => 'Block no longer exists.' ), 404 ); }
+		$original = self::own_html( $block );
+		$styles = self::inline_styles( $original );
+		if ( ! $styles ) { wp_send_json_error( array( 'message' => 'No inline style remains on this block.' ), 409 ); }
+		if ( count( $styles ) !== 1 ) { wp_send_json_error( array( 'message' => 'This block has multiple styled elements. Edit this block manually so each element keeps its own CSS.' ), 409 ); }
+		if ( self::has_native_style( $block ) ) { wp_send_json_error( array( 'message' => 'This block uses native style controls. Edit those controls directly.' ), 409 ); }
+		$css = trim( $styles[0] );
+		$changed = false;
+		foreach ( $block['innerContent'] as &$part ) {
+			if ( ! is_string( $part ) || ! preg_match( '/^\s*<[^>]+>/s', $part, $root ) || ! preg_match( '/\sstyle\s*=\s*(["\']).*?\1/is', $root[0] ) ) { continue; }
+			$part = preg_replace_callback( '/^([\s]*<[^>]+>)/s', static function ( $match ) use ( $mode ) {
+				$tag = preg_replace( '/\sstyle\s*=\s*(["\']).*?\1/is', '', $match[1], 1 );
+				if ( 'copy' === $mode ) {
+					if ( preg_match( '/\bclass=(["\'])(.*?)\1/is', $tag ) ) {
+						$tag = preg_replace_callback( '/\bclass=(["\'])(.*?)\1/is', static function ( $class ) {
+							$names = preg_split( '/\s+/', trim( $class[2] ) );
+							if ( ! in_array( 'has-custom-css', $names, true ) ) { $names[] = 'has-custom-css'; }
+							return 'class=' . $class[1] . implode( ' ', $names ) . $class[1];
+						}, $tag, 1 );
+					} else { $tag = preg_replace( '/>$/', ' class="has-custom-css">', $tag, 1 ); }
+				}
+				return $tag;
+			}, $part, 1 );
+			$changed = true;
+			break;
+		}
+		unset( $part );
+		if ( ! $changed ) { wp_send_json_error( array( 'message' => 'The inline style is inside this block, not on its outer element. Edit it manually to preserve its scope.' ), 409 ); }
+		if ( 'copy' === $mode ) {
+			$old_css = $block['attrs']['style']['css'] ?? '';
+			$block['attrs']['style']['css'] = trim( $old_css . "\n" . $css );
+		}
+		$block['innerHTML'] = implode( '', array_filter( $block['innerContent'], 'is_string' ) );
+		self::replace_block( $blocks, $indices, $block );
+		$result = wp_update_post( array( 'ID' => $post_id, 'post_content' => wp_slash( serialize_blocks( $blocks ) ) ), true );
+		if ( is_wp_error( $result ) ) { wp_send_json_error( array( 'message' => $result->get_error_message() ), 500 ); }
+		wp_send_json_success( array( 'message' => 'Block updated. Reloading editor.' ) );
+	}
+}

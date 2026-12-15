@@ -1,0 +1,17 @@
+# AS AI Block Audit
+
+An AlphaSys WordPress plugin for finding and correcting hidden block styling on pages.
+
+## Reports
+
+- **Inline CSS** finds HTML `style` attributes in block markup. The editor's **Inline Style** panel offers **Copy Inline Style** and **Delete Inline Style** for a block's outer element. Native WordPress style settings are left to their native controls.
+- **Colours** finds literal hex, RGB(A), and HSL(A) values in per-block Additional CSS (`style.css`).
+- **Pixels** finds `px` values in per-block Additional CSS.
+
+The latter two reports are manual review queues and exclude blocks that still have HTML inline styles. A block can appear in both once the inline style is moved.
+
+The scanner processes pages in WordPress Cron batches and stores the last complete report while a new scan runs. The report links to a nested block path and selects that block in the editor. For safety, a block with multiple styled elements or an inline style on a child element requires manual editing.
+
+## Release
+
+`./scripts/package.sh` creates `as-ai-block-audit.zip` with one plugin directory. Tag and publish the same version on GitHub, then publish the AS Update Controller catalogue and register it in AlphaSys 27.

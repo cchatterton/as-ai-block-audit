@@ -1,0 +1,20 @@
+.asaba-wrap { --asaba-navy: #203f4c; --asaba-orange: #ed704b; max-width: 1440px; }
+.asaba-wrap h1 { color: var(--asaba-navy); }
+.asaba-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 1.5rem 0; }
+.asaba-header h2 { margin: 0 0 .35rem; }
+.asaba-header p { margin: 0; max-width: 60rem; }
+.asaba-header .button { min-width: 8rem; text-align: center; }
+.asaba-progress { background: #fff; border-left: .25rem solid var(--asaba-orange); padding: 1rem 1.25rem; margin: 1rem 0; }
+.asaba-progress[hidden] { display: none; }
+.asaba-progress-top { display: flex; justify-content: space-between; gap: 1rem; color: var(--asaba-navy); margin-bottom: .5rem; }
+.asaba-progress progress { width: 100%; height: .75rem; accent-color: var(--asaba-orange); }
+.asaba-table-scroll { overflow-x: auto; }
+.asaba-wrap table th, .asaba-wrap table td { padding: .75rem; vertical-align: top; }
+.asaba-wrap table code { white-space: normal; overflow-wrap: anywhere; }
+.asaba-wrap table th:nth-child(1) { width: 18%; }
+.asaba-wrap table th:nth-child(2) { width: 22%; }
+.asaba-wrap table th:nth-child(4) { width: 8%; }
+.asaba-inspector-code { display: block; white-space: normal; overflow-wrap: anywhere; padding: .5rem; background: #f6f7f7; }
+.asaba-inspector-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+@media (max-width: 782px) { .asaba-header, .asaba-progress-top { align-items: flex-start; flex-direction: column; } }
+@media (prefers-reduced-motion: reduce) { .asaba-wrap *, .asaba-inspector-actions * { transition: none !important; animation: none !important; } }
